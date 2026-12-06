@@ -34,6 +34,8 @@ jobs:
         run: |
           (ulimit -v 524288; ffmpeg -v error -nostdin -threads 1 -i tests/fixtures/reference.wav -map 0:a:0 -f hash -hash sha256 -) || echo "ffmpeg_status=$?"
           (ulimit -v 524288; ffmpeg -v error -nostdin -threads 1 -filter_threads 1 -i tests/fixtures/reference.wav -map 0:a:0 -f hash -hash sha256 -) || echo "ffmpeg_filter_threads_status=$?"
+          (ulimit -v 524288; ffmpeg -v error -nostdin -threads 1 -i tests/fixtures/reference.wav -threads 1 -filter_threads 1 -map 0:a:0 -f hash -hash sha256 -) || echo "ffmpeg_output_threads_status=$?"
+          (ulimit -v 1048576; ffmpeg -v error -nostdin -threads 1 -i tests/fixtures/reference.wav -map 0:a:0 -f hash -hash sha256 -) || echo "ffmpeg_1024_status=$?"
       - name: Run Python unit tests
         run: python -m pytest tests/unit/ -v
       - name: Run Python integration tests
