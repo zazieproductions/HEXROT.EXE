@@ -29,7 +29,7 @@ def apply_limits(memory_mb: int, timeout: float) -> None:
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if hasattr(resource, 'RLIMIT_NPROC'):
-        resource.setrlimit(resource.RLIMIT_NPROC, (4096, 4096))
+        resource.setrlimit(resource.RLIMIT_NPROC, (512, 512))
 
 
 def main():

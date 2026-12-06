@@ -73,7 +73,7 @@ def variant(media, fmt: str, strategy: str, tmp_path: Path) -> Path:
 
 
 def decode(path: Path) -> dict:
-    result = execute(path.resolve(), 'ffmpeg', 5, 512)
+    result = execute(path.resolve(), 'ffmpeg', 5, 1024)
     assert result['infrastructure_error'] is None, result['infrastructure_error']
     assert not result['timed_out'] and not result['resource_exceeded'], result
     assert result['accepted'] is not None, result

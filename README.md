@@ -669,12 +669,12 @@ flowchart TD
 | Control | Enforced value | Kind |
 |---|---|---|
 | Wall-clock timeout | `0.25–30 s` (default `5 s`) | Sampled loop + `SIGKILL` process group |
-| Address space | `128–2048 MB` (default `512 MB`) | `RLIMIT_AS` |
+| Address space | `128–2048 MB` (default `1024 MB`) | `RLIMIT_AS` |
 | CPU seconds | `ceil(timeout) + 1` | `RLIMIT_CPU` |
 | File size | `1 MiB` | `RLIMIT_FSIZE` |
 | Open files | `64` | `RLIMIT_NOFILE` |
 | Core dumps | `0` | `RLIMIT_CORE` |
-| Process count | `4096` per real UID | `RLIMIT_NPROC` |
+| Process count | `512` per real UID | `RLIMIT_NPROC` |
 | Process tree | `32` processes | 20 ms sampled monitor |
 | Memory/CPU tree | `resource_exceeded` at limit; differential flags >80% RSS | Sampled, not cgroup quota |
 | Output | `64 KiB` stdout + `64 KiB` stderr | Supervisor buffers |
@@ -891,7 +891,7 @@ The list cap is `len(STRATEGIES)`, so it always matches `GET /api/health` → `l
 | `file_ids` | all session files | ≤ 51 IDs, de-duplicated |
 | `decoders` | `["ffmpeg","ffprobe"]` | `1–3` installed allowlisted IDs |
 | `timeout_seconds` | `5` | `0.25–30` |
-| `memory_mb` | `512` | `128–2048` |
+| `memory_mb` | `1024` | `128–2048` |
 | `repeats` | `1` | `1–5` |
 | Job size | — | `files × decoders × repeats ≤ 300` |
 
@@ -919,7 +919,7 @@ curl -s -X POST "http://127.0.0.1:8000/api/sessions/<SID>/mutations" \
 # Run installed decoders (requires a passing sandbox self-test)
 curl -s -X POST "http://127.0.0.1:8000/api/sessions/<SID>/jobs" \
   -H 'Content-Type: application/json' \
-  -d '{"decoders":["ffmpeg"],"timeout_seconds":5,"memory_mb":512,"repeats":1}' \
+  -d '{"decoders":["ffmpeg"],"timeout_seconds":5,"memory_mb":1024,"repeats":1}' \
   | python -m json.tool
 
 # Export evidence

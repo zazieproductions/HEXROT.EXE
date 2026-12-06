@@ -82,7 +82,7 @@ def isolation_status() -> dict:
         return {'available':False,'mechanism':'OS sandbox','egress':'unavailable','reason':f'Sandbox self-test failed: {exc}'}
 
 
-def isolated_command(input_file: Path, decoder_command: list[str], memory_mb: int = 512, timeout: float = 5.0) -> tuple[list[str], list[str]]:
+def isolated_command(input_file: Path, decoder_command: list[str], memory_mb: int = 1024, timeout: float = 5.0) -> tuple[list[str], list[str]]:
     status = isolation_status()
     if not status['available']: raise RuntimeError(status['reason'])
     if not (128 <= memory_mb <= 2048 and 0.25 <= timeout <= 30):

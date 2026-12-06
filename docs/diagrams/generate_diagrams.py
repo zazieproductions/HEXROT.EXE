@@ -584,7 +584,7 @@ def guardrails():
         ]),
         ("RUNTIME CEILING", RED, [
             ("30 s", "max timeout", "default 5 s · min 0.25 s", .85),
-            ("2048 MB", "max sandbox memory", "default 512 MB · rlimit AS", .72),
+            ("2048 MB", "max sandbox memory", "default 1024 MB · rlimit AS", .72),
             ("300", "executions / job", "files × decoders × repeats", .48),
             ("1", "active decoder job", "second start returns 409", .18),
         ]),
@@ -610,7 +610,7 @@ def guardrails():
             s.append(rect(x + 20, y + 150, 262 * meter, 4, color, color, 2, 0, opacity=.75))
     s.append(rect(60, 692, 1280, 44, PANEL_2, BORDER, 8))
     s.append(txt(80, 719, "UI / API DEFAULTS →", size=8.5, fill=AMBER, weight=700, ls=1))
-    s.append(txt(282, 719, "seed 42 · 5 variants · 5 s timeout · 512 MB · 1 repeat · ffmpeg + ffprobe · 8 KiB metadata value", size=8.5, fill=MUTED))
+    s.append(txt(282, 719, "seed 42 · 5 variants · 5 s timeout · 1024 MB · 1 repeat · ffmpeg + ffprobe · 8 KiB metadata value", size=8.5, fill=MUTED))
     s.append(txt(60, 760, "Sampled RSS/CPU and a 32-process threshold are monitoring, not cgroup-wide quotas. Short peaks can be missed.", size=8, fill=DIM))
     return document(1400, 785, "".join(s), RED, "HEXROT.EXE guardrails")
 

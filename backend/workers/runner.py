@@ -78,4 +78,4 @@ def execute(path: Path, decoder: str, timeout: float, memory_mb: int, cancel: th
             'stdout':output,'stderr':errors,'stdout_truncated':child['stdout_truncated'] if child else False,
             'stderr_truncated':child['stderr_truncated'] if child else False,
             'duration_seconds':elapsed,'timed_out':timed_out,'canceled':canceled,'peak_memory_bytes':peak or None,
-            'cpu_seconds':round(cpu,3),'limits':{'timeout_seconds':timeout,'memory_mb':memory_mb,'output_bytes':65536,'process_tree_count':32,'per_uid_process_rlimit':4096}, **fields}
+            'cpu_seconds':round(cpu,3),'limits':{'timeout_seconds':timeout,'memory_mb':memory_mb,'output_bytes':65536,'process_tree_count':32,'per_uid_process_rlimit':512}, **fields}

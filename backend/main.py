@@ -81,7 +81,7 @@ class JobRequest(BaseModel):
     file_ids: list[str] = Field(default_factory=list,max_length=51)
     decoders: list[str] = Field(default_factory=lambda:['ffmpeg','ffprobe'],min_length=1,max_length=3)
     timeout_seconds: float = Field(default=5,ge=0.25,le=30)
-    memory_mb: int = Field(default=512,ge=128,le=2048)
+    memory_mb: int = Field(default=1024,ge=128,le=2048)
     repeats: int = Field(default=1,ge=1,le=5)
 
 
