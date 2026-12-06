@@ -27,6 +27,16 @@ jobs:
         run: python -m pytest tests/unit/ -v
       - name: Run Python integration tests
         run: python -m pytest tests/integration/ tests/end_to_end/ -v
+      - name: Require adversarial decoder tests to run
+        run: |
+          python -m pytest tests/integration/test_adversarial_decode.py -q -ra --junitxml=/tmp/adversarial-decode.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          skipped = ET.parse('/tmp/adversarial-decode.xml').getroot().findall('.//skipped')
+          if skipped:
+              raise SystemExit(f'{len(skipped)} adversarial decoder test(s) skipped; expected execution')
+          print('Adversarial decoder tests executed with no skips.')
+          PY
       - name: Run full test suite with report
         run: python -m pytest -v --tb=short 2>&1 | tee docs/pytest-output.txt
 

@@ -1079,7 +1079,7 @@ dist/index.html  864.48 kB │ gzip: 482.02 kB
 
 | Job | Runner | What it does | Status here |
 |---|---|---|---|
-| `python-backend` | ubuntu-latest | Installs bubblewrap + ffmpeg, runs unit/integration/e2e | Configured, not observed |
+| `python-backend` | ubuntu-latest | Installs bubblewrap + ffmpeg, runs unit/integration/e2e, and fails if adversarial decoder tests skip | Configured, not observed |
 | `python-backend-macos` | macos-latest | Unit + integration with `continue-on-error` | Configured, not observed |
 | `python-backend-no-sandbox` | ubuntu-latest | Asserts execution is disabled without a sandbox | Configured, not observed |
 | `react-frontend` | ubuntu-latest | `npm ci`, typecheck, production build | Configured, not observed |
