@@ -669,7 +669,7 @@ flowchart TD
 | Control | Enforced value | Kind |
 |---|---|---|
 | Wall-clock timeout | `0.25–30 s` (default `5 s`) | Sampled loop + `SIGKILL` process group |
-| Address space | `128–2048 MB` (default `1024 MB`) | `RLIMIT_AS` |
+| Address space | `128–2048 MB` (default `1024 MB`) | `RLIMIT_AS` (Linux); sampled tree RSS on macOS |
 | CPU seconds | `ceil(timeout) + 1` | `RLIMIT_CPU` |
 | File size | `1 MiB` | `RLIMIT_FSIZE` |
 | Open files | `64` | `RLIMIT_NOFILE` |
@@ -680,7 +680,7 @@ flowchart TD
 | Output | `64 KiB` stdout + `64 KiB` stderr | Supervisor buffers |
 | Concurrency | `1` job | `JobManager` lock |
 
-Limits are applied by the **in-sandbox supervisor before exec**, not through Python `preexec_fn` in API worker threads (which can deadlock with threads). Sampling is monitoring, not enforcement: `RLIMIT_*` values are hard per process, while aggregate RSS/CPU tree checks can miss peaks between polls.
+Limits are applied by the **in-sandbox supervisor before exec**, not through Python `preexec_fn` in API worker threads (which can deadlock with threads). Sampling is monitoring, not enforcement: `RLIMIT_*` values are hard per process, while aggregate RSS/CPU tree checks can miss peaks between polls. Darwin aliases `RLIMIT_AS` to the unimplemented `RLIMIT_RSS` and rejects the call, so on macOS the sampled process-tree RSS ceiling is the only memory bound.
 
 ### Why signal status matters
 
@@ -989,7 +989,7 @@ A malicious media file can therefore attempt to exploit the parser or a dependen
 | File descriptors | `64` | `RLIMIT_NOFILE` |
 | Core dumps | `0` | `RLIMIT_CORE` |
 | Execution timeout | `30 s` max | API bound + supervisor clock |
-| Sandbox memory | `2,048 MB` max | API bound + `RLIMIT_AS` |
+| Sandbox memory | `2,048 MB` max | API bound + `RLIMIT_AS` (Linux) / sampled RSS (macOS) |
 | Executions per job | `300` | API precondition |
 | Concurrent jobs | `1` | `JobManager` lock |
 | Sessions listed | `100` | SQL `LIMIT` |
