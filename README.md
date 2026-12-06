@@ -674,7 +674,7 @@ flowchart TD
 | File size | `1 MiB` | `RLIMIT_FSIZE` |
 | Open files | `64` | `RLIMIT_NOFILE` |
 | Core dumps | `0` | `RLIMIT_CORE` |
-| Process count | `512` per real UID | `RLIMIT_NPROC` |
+| Process count | `4096` per real UID | `RLIMIT_NPROC` |
 | Process tree | `32` processes | 20 ms sampled monitor |
 | Memory/CPU tree | `resource_exceeded` at limit; differential flags >80% RSS | Sampled, not cgroup quota |
 | Output | `64 KiB` stdout + `64 KiB` stderr | Supervisor buffers |
