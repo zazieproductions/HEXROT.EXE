@@ -15,7 +15,7 @@ def test_decoder_real_results_and_output_hash():
     tools={x['id'] for x in inventory() if x['available']}
     if 'ffmpeg' not in tools: pytest.skip('ffmpeg not installed')
     result=execute(FIX.resolve(),'ffmpeg',5,512)
-    assert result['accepted'] and result['exit_code']==0 and result['output_sha256']
+    assert result['accepted'] and result['exit_code']==0 and result['output_sha256'], result
     assert result['invocation'][0].endswith('ffmpeg') and result['duration_seconds']>0
     assert result['infrastructure_error'] is None
 

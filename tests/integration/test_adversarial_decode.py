@@ -97,7 +97,7 @@ def test_wav_decoder_facing_mutations_are_deterministic(media, tmp_path):
 
 def test_flac_metadata_boundary_changes_the_decoded_outcome(media, tmp_path):
     baseline = decode(media['FLAC'])
-    assert baseline['accepted'] is True and baseline['output_sha256']
+    assert baseline['accepted'] is True and baseline['output_sha256'], baseline
     for strategy in FLAC_EXPERIMENTS:
         first = replay(variant(media, 'FLAC', strategy, tmp_path), strategy)
         # FFmpeg 9.0.2 accepts the cleared-boundary file but decodes an empty
@@ -107,12 +107,13 @@ def test_flac_metadata_boundary_changes_the_decoded_outcome(media, tmp_path):
 
 def test_aifc_compression_confusion_changes_the_decoded_outcome(media, tmp_path):
     baseline = decode(media['AIFC'])
-    assert baseline['accepted'] is True and baseline['output_sha256']
+    assert baseline['accepted'] is True and baseline['output_sha256'], baseline
     first = replay(variant(media, 'AIFC', 'aifc_compression_confusion', tmp_path), 'aifc_compression_confusion')
     assert first['accepted'] is False or first['output_sha256'] != baseline['output_sha256']
 
 
 def test_mp3_tag_and_frame_mutations_execute_deterministically(media, tmp_path):
-    assert decode(media['MP3'])['accepted'] is True
+    baseline = decode(media['MP3'])
+    assert baseline['accepted'] is True, baseline
     for strategy in MP3_EXPERIMENTS:
         assert replay(variant(media, 'MP3', strategy, tmp_path), strategy)['abnormal'] is False, strategy
