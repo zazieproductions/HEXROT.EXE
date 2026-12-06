@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +53,7 @@ def extract_mutagen(path: Path, result: dict[str, Any]) -> None:
                     result['facts'][target] = round(val, 6) if isinstance(val, float) else val
         tags = getattr(audio, 'tags', None)
         if tags:
-            for key, item in list(tags.items())[:500]:
+            for key, item in islice(tags.items(), 500):
                 # ID3 picture frames may contain megabytes; only expose their fingerprint.
                 if hasattr(item, 'data') and isinstance(item.data, bytes):
                     data = item.data

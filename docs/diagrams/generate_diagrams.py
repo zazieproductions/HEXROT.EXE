@@ -198,8 +198,8 @@ def hero():
     s.append(body(70, 280, "Local-first audio-format research workstation. Parse real bytes, generate seeded "
                            "malformed variants, run allowlisted decoders inside an OS sandbox, compare observed "
                            "outcomes, and preserve reproducible evidence.", 610, size=11, leading=17, max_lines=3))
-    chips = [("v0.2.0", RED), ("16 STRATEGIES", PURPLE), ("3 DECODERS", AMBER),
-             ("58 TESTS", GREEN), ("MIT", CYAN)]
+    chips = [("v0.2.0", RED), ("26 STRATEGIES", PURPLE), ("3 DECODERS", AMBER),
+             ("73 TESTS", GREEN), ("MIT", CYAN)]
     x = 70
     for label, color in chips:
         w = len(label) * 7.4 + 26
@@ -494,40 +494,40 @@ def trust():
 def verification():
     s = []
     s.append(txt(60, 42, "VERIFICATION MATRIX", size=14, fill=TEXT, weight=700, ls=1.8))
-    s.append(txt(60, 62, "58 collected tests · 52 passed · 6 environment-gated skips · 7 CI jobs.", size=9.5, fill=DIM))
-    s.append(txt(1340, 50, "RUN 2026-11-22 / PYTHON 3.11.2", size=8, fill=DIM, anchor="end", ls=1.4))
+    s.append(txt(60, 62, "73 collected tests · 63 passed · 10 environment-gated skips · 7 CI jobs.", size=9.5, fill=DIM))
+    s.append(txt(1340, 50, "RUN 2026-12-06 / PYTHON 3.12.3", size=8, fill=DIM, anchor="end", ls=1.4))
     s.append(line(60, 78, 1340, 78, BORDER))
 
     # donut
     cx, cy, r, sw = 300, 270, 104, 30
     c = 2 * 3.141592653589793 * r
-    passed, total = 52, 58
+    passed, total = 63, 73
     frac = passed / total
     s.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{AMBER}" stroke-width="{sw}" opacity=".85"/>')
     s.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{GREEN}" stroke-width="{sw}" '
              f'stroke-dasharray="{c * frac:.2f} {c:.2f}" stroke-linecap="butt" transform="rotate(-90 {cx} {cy})"/>')
-    s.append(txt(cx, cy - 6, "52", size=38, fill=TEXT, weight=700, anchor="middle"))
-    s.append(txt(cx, cy + 18, "/ 58 COLLECTED", size=9, fill=GREEN, anchor="middle", ls=1.2))
-    s.append(txt(cx, cy + 36, "89.7%", size=9, fill=DIM, anchor="middle"))
+    s.append(txt(cx, cy - 6, "63", size=38, fill=TEXT, weight=700, anchor="middle"))
+    s.append(txt(cx, cy + 18, "/ 73 COLLECTED", size=9, fill=GREEN, anchor="middle", ls=1.2))
+    s.append(txt(cx, cy + 36, "86.3%", size=9, fill=DIM, anchor="middle"))
     s.append(f'<rect x="{cx - 90}" y="140" width="10" height="10" rx="2" fill="{GREEN}"/>')
     s.append(txt(cx - 74, 148, "PASS", size=8, fill=GREEN, ls=1.2))
     s.append(f'<rect x="{cx + 8}" y="140" width="10" height="10" rx="2" fill="{AMBER}"/>')
     s.append(txt(cx + 24, 148, "SKIP (ENV)", size=8, fill=AMBER, ls=1.2))
-    s.append(txt(cx, 402, "6 skips require bubblewrap, ffmpeg or sndfile-info", size=8, fill=DIM, anchor="middle"))
+    s.append(txt(cx, 402, "10 skips require bubblewrap, ffmpeg or sndfile-info", size=8, fill=DIM, anchor="middle"))
     s.append(txt(cx, 418, "They are NOT counted as passes.", size=8, fill=AMBER, anchor="middle", weight=600))
 
     # tier bars
     tiers = [
         ("Unit · parsers", 15, 14, 1, GREEN),
-        ("Unit · mutation", 17, 17, 0, PURPLE),
+        ("Unit · mutation", 24, 24, 0, PURPLE),
         ("Unit · supervisor", 3, 3, 0, GREEN),
         ("Unit · triage", 4, 4, 0, GREEN),
-        ("Integration · sandbox", 4, 0, 4, RED),
-        ("End-to-end · API", 15, 14, 1, AMBER),
+        ("Integration · sandbox", 8, 0, 8, RED),
+        ("End-to-end · API", 19, 18, 1, AMBER),
     ]
     bx, by, bw = 590, 124, 700
-    scale = bw / 20
-    for tick in range(0, 21, 5):
+    scale = bw / 25
+    for tick in range(0, 26, 5):
         x = bx + tick * scale
         s.append(line(x, by - 8, x, by + 268, BORDER, 1, dash="3 5"))
         s.append(txt(x, by - 14, str(tick), size=7.5, fill=DIM, anchor="middle"))
@@ -559,7 +559,7 @@ def verification():
     s.append(rect(60, 618, 1280, 54, PANEL, BORDER, 8))
     s.append(f'<circle cx="82" cy="645" r="4" fill="{GREEN}"/>')
     s.append(txt(96, 641, "TYPECHECK + BUILD", size=8.5, fill=TEXT, weight=700, ls=.8))
-    s.append(txt(96, 656, "tsc --noEmit clean · vite production bundle 858.87 kB (480.45 kB gzip)", size=8, fill=DIM))
+    s.append(txt(96, 656, "tsc --noEmit clean · vite production bundle 864.48 kB (482.02 kB gzip)", size=8, fill=DIM))
     s.append(txt(1320, 645, "PASS", size=9, fill=GREEN, anchor="end", weight=700, ls=1))
     s.append(txt(60, 700, "Historical logs in docs/pytest-output.txt and docs/ui-e2e-output.json describe an earlier build; they are provenance, not current verification.", size=7.8, fill=DIM))
     return document(1400, 730, "".join(s), GREEN, "HEXROT.EXE verification matrix")

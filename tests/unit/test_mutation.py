@@ -1,7 +1,9 @@
 from pathlib import Path
 import pytest
 from backend.parsers.audio import analyze
-from backend.mutation.engine import MutationError, generate, generate_batch, STRATEGIES, BOUNDARY_STRATEGIES
+import struct
+from backend.mutation.engine import (MutationError, generate, generate_batch, generate_batch_report,
+                                      STRATEGIES, BOUNDARY_STRATEGIES)
 
 FIX = Path(__file__).parents[1] / 'fixtures' / 'reference.wav'
 
@@ -192,3 +194,130 @@ def test_original_file_preserved():
     for i, strategy in enumerate(['header_boundary', 'chunk_length', 'truncation', 'signature', 'trailing']):
         generate(original, analysis, strategy, 99, i)
     assert FIX.read_bytes().hex() == original_hash
+
+
+# --- Adversarial decoder-facing experiments ---
+
+def minimal_flac(rate=8000, channels=1, bits=16, samples=2000):
+    packed = (rate << 44) | ((channels - 1) << 41) | ((bits - 1) << 36) | samples
+    streaminfo = (struct.pack('>HH', 16, 16) + b'\x00'*3 + b'\x00'*3
+                  + packed.to_bytes(8, 'big') + b'\x00'*16)
+    assert len(streaminfo) == 34
+    return b'fLaC' + bytes([0x80]) + len(streaminfo).to_bytes(3, 'big') + streaminfo
+
+
+def minimal_mp3():
+    frame = b'TIT2' + struct.pack('>I', 5) + b'\x00\x00' + b'\x03text'
+    return b'ID3\x03\x00\x00' + bytes([0, 0, 0, len(frame)]) + frame + b'\xff\xfb\x90\x64' + bytes(100)
+
+
+def minimal_aifc():
+    aiff = (FIX.parent / 'reference.aiff').read_bytes()
+    comm = aiff.find(b'COMM')
+    rate = aiff[comm+8+8:comm+8+18]
+    body = struct.pack('>hIh', 1, 8000, 16) + rate + b'NONE' + b'\x04PCM '
+    return b'FORM' + (len(body)+12).to_bytes(4, 'big') + b'AIFC' + b'COMM' + len(body).to_bytes(4, 'big') + body
+
+
+def test_adversarial_strategies_are_registered():
+    adversarial = ('fmt_codec_confusion', 'fmt_block_align_zero', 'fmt_short_declared',
+                   'channel_count_zero', 'id3_frame_overflow', 'id3_unsync_flag',
+                   'flac_streaminfo_extreme', 'flac_last_block_clear',
+                   'aifc_compression_confusion', 'mp3_frame_header_scrub')
+    assert len(adversarial) == 10
+    assert set(adversarial) <= set(STRATEGIES)
+
+
+def test_wav_decoder_dispatch_experiments(tmp_path):
+    data = FIX.read_bytes(); analysis = analyze(FIX, FIX.name)
+    fmt_offset = data.find(b'fmt ')
+    cases = {
+        'fmt_codec_confusion': (fmt_offset+8, 2),
+        'fmt_block_align_zero': (fmt_offset+8+12, 2),
+        'fmt_short_declared': (fmt_offset+4, 4),
+        'channel_count_zero': (fmt_offset+8+2, 2),
+    }
+    for strategy, (offset, length) in cases.items():
+        mutated, history = generate(data, analysis, strategy, 42, 0)
+        assert mutated != data and history['edits']
+        assert mutated[offset:offset+length] != data[offset:offset+length], strategy
+        replay, _ = generate(data, analysis, strategy, 42, 0)
+        assert replay == mutated, strategy
+        target = tmp_path / f'{strategy}.wav'; target.write_bytes(mutated)
+        assert analyze(target, target.name)['format'] == 'WAV'
+    block_align = generate(data, analysis, 'fmt_block_align_zero', 42, 0)[0]
+    assert block_align[fmt_offset+8+12:fmt_offset+8+14] == b'\x00\x00'
+    short = generate(data, analysis, 'fmt_short_declared', 42, 0)[0]
+    assert int.from_bytes(short[fmt_offset+4:fmt_offset+8], 'little') == 12
+    channels = generate(data, analysis, 'channel_count_zero', 42, 0)[0]
+    assert channels[fmt_offset+10:fmt_offset+12] == b'\x00\x00'
+
+
+def test_aifc_compression_confusion(tmp_path):
+    raw = minimal_aifc(); path = tmp_path / 'sample.aifc'; path.write_bytes(raw)
+    analysis = analyze(path, path.name)
+    assert analysis['format'] == 'AIFC'
+    mutated, history = generate(raw, analysis, 'aifc_compression_confusion', 7, 0)
+    comm = next(c for c in analysis['chunks'] if c['name'] == 'COMM')
+    offset = comm['offset'] + 8 + 18
+    assert mutated[offset:offset+4] != raw[offset:offset+4]
+    assert history['edits'][0]['offset'] == offset
+    target = tmp_path / 'mutated.aifc'; target.write_bytes(mutated)
+    assert analyze(target, target.name)['format'] == 'AIFC'
+
+
+def test_flac_metadata_experiments(tmp_path):
+    raw = minimal_flac(); path = tmp_path / 'sample.flac'; path.write_bytes(raw)
+    analysis = analyze(path, path.name)
+    assert analysis['format'] == 'FLAC' and analysis['facts']['sample_rate'] == 8000
+    extreme, history = generate(raw, analysis, 'flac_streaminfo_extreme', 3, 0)
+    block = next(c for c in analysis['chunks'] if c['name'] == 'STREAMINFO')
+    assert extreme[block['offset']+14:block['offset']+22] == b'\xff'*8
+    target = tmp_path / 'extreme.flac'; target.write_bytes(extreme)
+    result = analyze(target, target.name)
+    assert result['facts']['sample_rate'] == (1 << 20) - 1
+    assert result['facts']['channels'] == 8 and result['facts']['bit_depth'] == 32
+    cleared, _ = generate(raw, analysis, 'flac_last_block_clear', 3, 0)
+    assert cleared[block['offset']] & 0x80 == 0
+    target = tmp_path / 'cleared.flac'; target.write_bytes(cleared)
+    assert analyze(target, target.name)['format'] == 'FLAC'
+
+
+def test_mp3_frame_experiments(tmp_path):
+    raw = minimal_mp3(); path = tmp_path / 'sample.mp3'; path.write_bytes(raw)
+    analysis = analyze(path, path.name)
+    assert analysis['format'] == 'MP3'
+    overflow, history = generate(raw, analysis, 'id3_frame_overflow', 5, 0)
+    frame = next(c for c in analysis['chunks'] if c['name'] == 'TIT2')
+    assert overflow[frame['offset']+4:frame['offset']+8] == b'\x7f\xff\xff\xff'
+    target = tmp_path / 'overflow.mp3'; target.write_bytes(overflow)
+    assert analyze(target, target.name)['format'] == 'MP3'
+    unsync, _ = generate(raw, analysis, 'id3_unsync_flag', 5, 0)
+    assert unsync[5] & 0x80
+    target = tmp_path / 'unsync.mp3'; target.write_bytes(unsync)
+    assert analyze(target, target.name)['format'] == 'MP3'
+    scrub, history = generate(raw, analysis, 'mp3_frame_header_scrub', 5, 0)
+    audio = next(c for c in analysis['chunks'] if c['name'] == 'MPEG FRAMES')
+    start = audio.get('audio_offset', audio['offset'])
+    assert scrub[start:start+4] != raw[start:start+4]
+    assert history['edits'][0]['offset'] == start + 2
+    target = tmp_path / 'scrub.mp3'; target.write_bytes(scrub)
+    assert analyze(target, target.name)['format'] == 'MP3'
+
+
+def test_adversarial_strategies_reject_wrong_containers():
+    data = FIX.read_bytes(); analysis = analyze(FIX, FIX.name)
+    for strategy in ('aifc_compression_confusion', 'id3_frame_overflow', 'id3_unsync_flag',
+                     'flac_streaminfo_extreme', 'flac_last_block_clear', 'mp3_frame_header_scrub'):
+        with pytest.raises(MutationError):
+            generate(data, analysis, strategy, 1, 0)
+
+
+def test_batch_report_keeps_skips_visible():
+    data = FIX.read_bytes(); analysis = analyze(FIX, FIX.name)
+    outputs, skipped = generate_batch_report(data, analysis, 2, 1, ['invalid_encoding', 'signature'])
+    assert len(outputs) == 1 and outputs[0][1]['strategy'] == 'signature'
+    assert skipped == [{'index': 0, 'strategy': 'invalid_encoding',
+                        'reason': 'An ID3v2 text frame is required'}]
+    empty, all_skipped = generate_batch_report(data, analysis, 1, 1, ['invalid_encoding'])
+    assert empty == [] and len(all_skipped) == 1

@@ -13,6 +13,11 @@ const strategyLabels:Record<string,string>={
   boundary_min:'Zero chunk/block size (min boundary)',boundary_max:'Oversized container size (max boundary)',
   boundary_off_by_one:'Off-by-one chunk size',zero_length_field:'Zero-length declared field',
   max_syncsafe:'Maximum syncsafe ID3 tag size',negative_duration:'Zero sample rate / frame count',
+  fmt_codec_confusion:'Codec tag / payload mismatch',fmt_block_align_zero:'Zero block alignment',
+  fmt_short_declared:'Short declared fmt chunk',channel_count_zero:'Zero channel count',
+  id3_frame_overflow:'ID3 frame size beyond tag',id3_unsync_flag:'ID3 unsync flag without re-encoding',
+  flac_streaminfo_extreme:'Extreme FLAC STREAMINFO values',flac_last_block_clear:'FLAC metadata/audio boundary',
+  aifc_compression_confusion:'AIFC compression type mismatch',mp3_frame_header_scrub:'Corrupt MPEG frame header',
 };
 
 function ByteComparison({workspace,file}:{workspace:Workspace;file:FileRecord}) {
@@ -53,11 +58,12 @@ export function Mutator({workspace,onInspect}:{workspace:Workspace;onInspect:(id
         <div className="form-footer"><span>{invalidLimit?'Enter a valid output ceiling of at least 1 MB, or leave the field blank.':workspace.health?'Outputs are written to the dedicated local workspace.':'Start the local backend to write mutation files.'}</span><button className="btn btn-primary" disabled={!workspace.health||workspace.mode!=='backend'||workspace.busy||!original||invalidLimit} onClick={create}><FlaskConical size={15}/> GENERATE VARIANTS</button></div>
       </section>
       <section className="panel"><PanelTitle number="02" title="GENERATED TEST CASES" sub={`${files.length} VISIBLE`} action={<label className="search-box"><Search size={13}/><input aria-label="Search generated test cases" placeholder="Search cases" value={query} onChange={e=>setQuery(e.target.value)}/></label>}/>
-        {manifest&&<div className="panel-note">LAST BATCH · SEED {manifest.seed} · REQUESTED {manifest.count_requested} · GENERATED {manifest.count_generated} · DEDUPLICATED {manifest.deduplicated?'YES':'NO'} · {manifest.strategies.join(' + ').replace(/_/g,' ').toUpperCase()}</div>}
+        {manifest&&<div className="panel-note">LAST BATCH · SEED {manifest.seed} · REQUESTED {manifest.count_requested} · GENERATED {manifest.count_generated} · SKIPPED {manifest.skipped?.length ?? 0} · DEDUPLICATED {manifest.deduplicated?'YES':'NO'} · {manifest.strategies.join(' + ').replace(/_/g,' ').toUpperCase()}</div>}
+        {!!manifest?.skipped?.length&&<div className="panel-note warning-text">{manifest.skipped.map(item=>`${item.strategy}: ${item.reason}`).join(' · ')}</div>}
         {files.length?<div className="case-list">{files.map(file=><div className={`case-row ${compared?.id===file.id?'selected':''}`} key={file.id}><div><strong>{file.name}</strong><span>{file.mutation?.strategy.replace(/_/g,' ').toUpperCase()} / SEED {file.mutation?.seed} / {formatBytes(file.analysis.size)}</span></div><button className="icon-btn" title="Inspect file" aria-label={`Inspect ${file.name}`} onClick={()=>onInspect(file.id)}><FileSearch size={16}/></button><button className="icon-btn" title="Compare bytes" aria-label={`Compare ${file.name}`} onClick={()=>setCompared(file)}><GitCompareArrows size={16}/></button><button className="icon-btn" title="Download case" aria-label={`Download ${file.name}`} disabled={workspace.busy||!workspace.health} onClick={()=>void workspace.downloadFile(file)}><ArrowDownToLine size={16}/></button></div>)}</div>:<div className="quiet-message">{query?'No test cases match this search.':'No variants have been generated in this session.'}</div>}
       </section>
       {compared && <ByteComparison workspace={workspace} file={compared}/>}
-    </div><div className="column-stack"><section className="panel"><PanelTitle title="ENGINE NOTES" sub="SAFE BY DESIGN"/><div className="notes-list"><div><span>01</span><p>Every variant starts from the unchanged original input.</p></div><div><span>02</span><p>The seed, selected strategy, exact edit offsets, and byte hashes are recorded.</p></div><div><span>03</span><p>Format-specific strategies require the corresponding structure. Unsupported combinations return an error.</p></div><div><span>04</span><p>No payload injection or automatic exploitation is performed.</p></div></div></section>
+    </div><div className="column-stack"><section className="panel"><PanelTitle title="ENGINE NOTES" sub="SAFE BY DESIGN"/><div className="notes-list"><div><span>01</span><p>Every variant starts from the unchanged original input.</p></div><div><span>02</span><p>The seed, selected strategy, exact edit offsets, and byte hashes are recorded.</p></div><div><span>03</span><p>Format-specific strategies require the corresponding structure. Inapplicable combinations are reported in the batch manifest, and a batch that produces nothing returns an error.</p></div><div><span>04</span><p>No payload injection or automatic exploitation is performed.</p></div></div></section>
       <div className="research-note"><span>REPRODUCIBILITY</span><p>Use the same original file, seed, strategy, region, and count to reproduce the generated bytes.</p></div></div></div>
   </main>;
 }
