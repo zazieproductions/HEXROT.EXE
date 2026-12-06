@@ -18,7 +18,7 @@ def test_decoder_real_results_and_output_hash():
     assert result['accepted'] and result['exit_code']==0 and result['output_sha256'], (
         f"exit={result['exit_code']} sandbox_exit={result['sandbox_exit_code']} "
         f"stderr={result['stderr']!r} stdout={result['stdout']!r} "
-        f"infra={result['infrastructure_error']!r}")
+        f"infra={result['infrastructure_error']!r} limits={result['limits']!r}")
     assert result['invocation'][0].endswith('ffmpeg') and result['duration_seconds']>0
     assert result['infrastructure_error'] is None
 
