@@ -110,9 +110,12 @@ def _basic_delta_debug(mutated_file: dict, original_file: dict, decoder: str,
     for drop_idx in range(len(edits)):
         candidate = bytearray(original_data)
         valid = True
+        # Edit offsets were recorded against the buffer as it existed *during* the
+        # original run, so each offset already includes the size delta of every
+        # earlier edit. Skipping one shifts everything after it; compensate by the
+        # dropped edit's delta instead of replaying the remaining offsets verbatim.
+        shift = 0
         for idx, edit in enumerate(edits):
-            if idx == drop_idx:
-                continue
             try:
                 offset = int(edit['offset'])
                 old_len = int(edit['old_length'])
@@ -120,6 +123,10 @@ def _basic_delta_debug(mutated_file: dict, original_file: dict, decoder: str,
             except (KeyError, TypeError, ValueError):
                 valid = False
                 break
+            if idx == drop_idx:
+                shift += len(new_bytes) - old_len
+                continue
+            offset -= shift
             if offset < 0 or old_len < 0 or offset + old_len > len(candidate):
                 valid = False
                 break
@@ -301,9 +308,13 @@ def create_app(db_root: Path | None = None) -> FastAPI:
         data = Path(original['path']).read_bytes()
         if request.max_file_size is not None and len(data)>request.max_file_size:
             raise HTTPException(422,'Original exceeds configured mutation output limit')
-        outputs = generate_batch(data, original['analysis'], request.count, request.seed,
-                                  request.strategies, request.max_file_size, request.region,
-                                  request.metadata_size, deduplicate=request.deduplicate)
+        try:
+            outputs = generate_batch(data, original['analysis'], request.count, request.seed,
+                                      request.strategies, request.max_file_size, request.region,
+                                      request.metadata_size, deduplicate=request.deduplicate)
+        except MutationError as exc:
+            # An inapplicable strategy is a client error; as a bare ValueError it would 500.
+            raise HTTPException(422, str(exc)) from exc
         stem = Path(original['name']).stem; ext = Path(original['name']).suffix or '.bin'
         files = []
         for i,(out,history) in enumerate(outputs):
@@ -313,7 +324,10 @@ def create_app(db_root: Path | None = None) -> FastAPI:
             'count_generated': len(files), 'deduplicated': request.deduplicate,
             'strategies': request.strategies, 'max_file_size': request.max_file_size,
             'metadata_size': request.metadata_size, 'region': request.region,
-            'original_sha256': history['original_sha256'] if history else None,
+            # Read from the original record, not the loop variable: an empty batch
+            # (possible before dedup/strategy validation tightened) left `history`
+            # unbound and turned this response into a NameError.
+            'original_sha256': original['analysis']['sha256'],
             'output_hashes': [f['analysis']['sha256'] for f in files],
         }
         return {'files': files, 'manifest': manifest}

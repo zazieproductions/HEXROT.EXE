@@ -102,14 +102,22 @@ def test_zero_length_field_strategy():
     assert int.from_bytes(mutated[fmt_offset+4:fmt_offset+8], 'little') == 0
 
 
-def test_negative_duration_strategy():
+def test_negative_duration_strategy(tmp_path):
     data = FIX.read_bytes(); analysis = analyze(FIX, FIX.name)
     mutated, history = generate(data, analysis, 'negative_duration', 42, 0)
     assert mutated != data
-    # WAV: sample rate should be zero
+    # Assert the semantic outcome through the parser, not a raw offset: the fmt
+    # body fields are wFormatTag(+0) nChannels(+2) nSamplesPerSec(+4)
+    # nAvgBytesPerSec(+8) nBlockAlign(+12) wBitsPerSample(+14) after the 8-byte
+    # chunk header, so the sample rate lives at chunk offset + 12.
     fmt_offset = data.find(b'fmt ')
     assert fmt_offset >= 0
-    assert int.from_bytes(mutated[fmt_offset+16:fmt_offset+20], 'little') == 0
+    assert int.from_bytes(mutated[fmt_offset+12:fmt_offset+16], 'little') == 0
+    assert int.from_bytes(mutated[fmt_offset+16:fmt_offset+20], 'little') == int.from_bytes(data[fmt_offset+16:fmt_offset+20], 'little')
+    variant = tmp_path / 'rate-zero.wav'
+    variant.write_bytes(mutated)
+    parsed = analyze(variant, variant.name)
+    assert parsed['facts']['sample_rate'] == 0
     # AIFF: numSampleFrames begins two bytes into the COMM body, after channels.
     aiff = Path(__file__).parents[1] / 'fixtures' / 'reference.aiff'
     aiff_data = aiff.read_bytes(); aiff_analysis = analyze(aiff, aiff.name)

@@ -103,3 +103,38 @@ def test_too_many_edits_are_skipped(monkeypatch, tmp_path):
     )
     assert result["skipped"] is True
     assert result["edit_count"] == 21
+
+
+def test_dropping_a_variable_length_edit_shifts_later_offsets(monkeypatch, tmp_path):
+    """Edit offsets are recorded against the buffer as it grows.
+
+    The second edit was recorded at index 8 of the *post-insert* buffer. Dropping
+    the four-byte insertion must move it back to index 4 of the original, not
+    replay it at 8 (which used to fall out of bounds and mark the candidate
+    untestable instead of reporting a real result).
+    """
+    target = tmp_path / "mut.bin"
+    target.write_bytes(b"ABXXXXCDZFGH")
+    source = tmp_path / "original.bin"
+    source.write_bytes(b"ABCDEFGH")
+
+    seen = []
+
+    def capture(path, *args, **kwargs):
+        seen.append(Path(path).read_bytes())
+        return {"abnormal": False, "signal": None, "exit_code": 0}
+
+    monkeypatch.setattr(main, "execute", capture)
+    result = main._basic_delta_debug(
+        record(target, [
+            edit(2, "", "58585858", "insert XXXX at 2"),
+            edit(8, "45", "5a", "E to Z, recorded after the insertion"),
+        ]),
+        {"path": str(source)}, "ffmpeg", {"timeout_seconds": 1, "memory_mb": 512}, 11,
+    )
+
+    # Drop the insertion: the "E to Z" edit lands on index 4 of the original.
+    # Drop the replacement: the insertion is untouched.
+    assert seen == [b"ABCDZFGH", b"ABXXXXCDEFGH"]
+    # A testable result for every dropped edit, not a silent out-of-bounds skip.
+    assert [row["still_crashes"] for row in result["results"]] == [False, False]

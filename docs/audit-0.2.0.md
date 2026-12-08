@@ -262,3 +262,36 @@ No changes were needed. The existing frontend:
 - **Full 2^n delta debugging** — the bounded approach tests N edits individually, not all subsets.
 - **cgroup enforcement** — resource limits remain rlimit-based, not cgroup-wide.
 - **Docker/VM isolation mode** — not added; the existing bubblewrap/sandbox-exec approach is documented as insufficient for high-risk files.
+
+---
+
+## Addendum — audio-domain review (2026-12-02)
+
+**Scope**: binary parsers, mutation engine, decoder adapters, crash triage, differential analysis.
+**Verification**: `.venv/bin/python -m pytest -q` → `64 passed, 8 skipped` (the same env-gated skips as the README), including fourteen regression tests covering items 3–6 and 11 below, and two synthesized WAVs written to a temp directory to exercise the new facts paths directly.
+
+### Fixed in this pass
+
+| # | Severity | Area | Defect | Resolution |
+|:--:|---|---|---|---|
+| 1 | High (audio correctness) | `mutation/engine.py` | `negative_duration` zeroed the WAV `nAvgBytesPerSec` field at fmt offset `+16` while claiming to zero the sample rate at `+12`. The file kept its sample rate, so the strategy never produced the undefined-duration input it advertises, and its unit test pinned the wrong offset. | Writes `+12` (`nSamplesPerSec`); the test now asserts through the parser (`facts.sample_rate == 0`) and that the byte-rate field is untouched. |
+| 2 | High (crash) | `main.py` | `mutations` built `manifest.original_sha256` from the loop variable `history`. An empty batch left it unbound → `NameError` → HTTP 500. | Read from the original file record. |
+| 3 | High (contract) | `mutation/engine.py`, `main.py` | `generate_batch` swallowed every `MutationError`, so an input the strategy cannot apply to returned an empty `200`. The README documents `MutationError` → `422`, "never a silent no-op". | Failures are collected; a batch that produces nothing raises with the reasons, and the endpoint maps `MutationError` to `422`. Partial batches still return what they produced. |
+| 4 | Medium (evidence) | `main.py` | Single-edit-drop triage replayed recorded offsets verbatim after dropping an edit. Dropping a variable-length edit (a metadata rewrite, an appended tail) shifts every later edit, so the "candidate" was not the variant minus one edit. | Applies a running offset delta for the dropped edit, so later edits land where they did in the original run. |
+| 5 | Medium (audio correctness) | `parsers/audio.py` | WAVE_FORMAT_EXTENSIBLE reported `wBitsPerSample` (the container width) as the bit depth, so 24-bit audio in 32-bit words — the normal pro-audio layout — read as 32-bit. | Uses `wValidBitsPerSample` when it is a sane value, keeping the container width as `container_bit_depth`. |
+| 6 | Medium (audio correctness) | `parsers/audio.py` | Duration was dropped entirely when `nAvgBytesPerSec` was `0`, which real-world recorders do write. | Falls back to `sample_rate × block_align`. |
+| 7 | Medium (analysis gap) | `analysis/differential.py` | Sample-rate disagreement between decoders was never classified, although it is the same evidence class as the channel-count and duration checks that were. | Added to the property comparison; README §07 has the matching row. |
+| 8 | Low (crash) | `mutation/engine.py` | `boundary_min` on FLAC chose from an unfiltered list inside `if chunks:`, so an all-zero-length block chain raised `IndexError` instead of `MutationError`. | Filters first, raises `MutationError` when nothing qualifies. |
+| 9 | Low (performance) | `decoders/adapters.py` | `inventory()` spawned `ffmpeg -version` / `ffprobe -version` on every `/api/health` poll and again before each of up to 300 executions in a job. `ctypes.CDLL(find_library('sndfile'))` with a `None` lookup loaded the running process. | Cached per process as a tuple (matching the existing `isolation_status` cache); explicit guard when libsndfile is absent. |
+| 10 | Low (redaction) | `workers/runner.py` | On Linux the invocation holds the sandbox bind path `/input/audio`, but only the host path was redacted, so exports showed a path the README says is `<INPUT>`. | Redacts the argument actually handed to the decoder, so either path reads as `<INPUT>`. |
+| 11 | High (evidence) | `decoders/adapters.py` | FFmpeg exits `0` after skipping corrupt frames and hashes the decodable prefix, so a partially decoded variant was recorded as accepted. `-v error` also suppressed the demuxer's `Packet corrupt` warning. | Runs FFmpeg at `-v warning` and records acceptance as `false` when stderr reports skipped headers, corrupt frames, corrupt packets or truncated packets; unit tests cover those messages, a benign warning, and the requested log level, and an FFmpeg-gated integration test validates the rejection against a real decode of a corrupted MP3, with a clean-WAV control. CI runs those decoder-gated tests and fails if any of them skips on a runner where ffmpeg and bubblewrap were installed. |
+
+### Not changed — recorded as known limitations
+
+- **FFmpeg and ffprobe are not independent implementations.** They share libavcodec/libavformat, so their agreement is one library's opinion, not two. Already stated in README §06; it stays the single most important caveat when reading a differential result.
+- **`accepted` for FFmpeg still trusts FFmpeg's own damage report.** The adapter now rejects the skipped/corrupt-frame, packet-corrupt, truncation and decode-error messages it asks FFmpeg to log, but a decoder that silently conceals damage without logging it remains indistinguishable from a clean decode. The check is a bounded message list, not a frame-accurate count of decoded samples.
+- **`ffprobe` requests `bits_per_sample` but never surfaces it**, and bit depth is not part of the differential comparison at all.
+- **The MP3 parser does not validate MPEG frame headers**, so an ID3-only file is labelled `MPEG audio` with an empty frame region. Documented in README as a parser scope limit.
+- **Fixture coverage is WAV/AIFF.** FLAC `STREAMINFO` duration and ID3v2.4 syncsafe frame sizes are only exercised when ffmpeg is installed; the six original skips in a bare container are exactly those, now joined by the two FFmpeg-gated adapter acceptance tests.
+- **`MAX_LOG` in `backend/config.py` is unused.** The supervisor runs as a separate, isolated file that cannot import the package and hardcodes its own 64 KiB limit; the runner hardcodes the same value. Two constants, one meaning.
+- **The adapter inventory is now cached for the process lifetime.** Installing a decoder while the API runs needs a restart before it appears; that is the same trade-off the isolation cache already makes.

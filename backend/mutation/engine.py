@@ -124,11 +124,14 @@ def generate(original: bytes, analysis: dict, strategy: str, seed: int, index: i
             else:
                 raise MutationError('No chunk with non-zero size available for boundary_min')
         elif fmt == 'FLAC' and len(original) >= 8:
-            if chunks:
-                c = rng.choice([c for c in chunks if c['actual_size'] > 0])
+            # Filter first: a non-empty chunk list can still contain only zero-length
+            # blocks, and rng.choice([]) would raise IndexError instead of MutationError.
+            choices = [c for c in chunks if c['actual_size'] > 0]
+            if choices:
+                c = rng.choice(choices)
                 ed.replace(c['offset']+1, 3, b'\x00\x00\x00', f'Set {c["name"]} block size to zero')
             else:
-                raise MutationError('No metadata block available for boundary_min')
+                raise MutationError('No metadata block with non-zero size available for boundary_min')
         else:
             raise MutationError('Format not supported for boundary_min')
     elif strategy == 'boundary_max':
@@ -177,8 +180,12 @@ def generate(original: bytes, analysis: dict, strategy: str, seed: int, index: i
             # Set sample rate to 0 in fmt chunk
             fmt_chunk = next((c for c in chunks if c['name'] == 'fmt '), None)
             if fmt_chunk and fmt_chunk['actual_size'] >= 16:
-                # Sample rate is at offset +8..+12 in fmt body (offset +16 from chunk start)
-                ed.replace(fmt_chunk['offset']+8+8, 4, b'\x00\x00\x00\x00', 'Set sample rate to zero (infinite/undefined duration)')
+                # RIFF/WAVE fmt body: wFormatTag(+0) nChannels(+2) nSamplesPerSec(+4)
+                # nAvgBytesPerSec(+8) nBlockAlign(+12) wBitsPerSample(+14). The chunk
+                # header is 8 bytes, so nSamplesPerSec sits at chunk offset + 12.
+                # Writing +16 would zero nAvgBytesPerSec and leave the sample rate
+                # (and therefore the reported duration) intact.
+                ed.replace(fmt_chunk['offset']+12, 4, b'\x00\x00\x00\x00', 'Set sample rate to zero (infinite/undefined duration)')
             else:
                 raise MutationError('fmt chunk too small for negative_duration')
         elif fmt in ('AIFF','AIFC'):
@@ -224,15 +231,22 @@ def generate_batch(original: bytes, analysis: dict, count: int, seed: int,
     """
     seen_hashes: set[str] = {hashlib.sha256(original).hexdigest()}
     outputs: list[tuple[bytes, dict]] = []
+    skipped: list[str] = []
     for i in range(count):
         strategy = strategies[i % len(strategies)]
         try:
             data, history = generate(original, analysis, strategy, seed, i, limit, region, metadata_size)
-        except MutationError:
+        except MutationError as exc:
+            skipped.append(f'{strategy}: {exc}')
             continue
         output_hash = history['sha256']
         if deduplicate and output_hash in seen_hashes:
             continue
         seen_hashes.add(output_hash)
         outputs.append((data, history))
+    if not outputs:
+        # Individual inapplicable strategies may be skipped, but an entirely empty
+        # batch must not look like success: the API documents a 422, not an empty 200.
+        detail = '; '.join(dict.fromkeys(skipped)) or 'every candidate duplicated an earlier output'
+        raise MutationError(f'No mutation could be generated for this input ({detail})')
     return outputs

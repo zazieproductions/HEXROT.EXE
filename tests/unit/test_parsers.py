@@ -211,3 +211,53 @@ def test_single_byte_file(tmp_path):
     result = analyze(path, path.name)
     assert result['size'] == 1
     assert result['format'] == 'Unknown'
+
+
+def _riff_wav(fmt_body: bytes, data_length: int) -> bytes:
+    """Minimal RIFF/WAVE with an explicit fmt body and silent data chunk."""
+    fmt_chunk = b'fmt ' + len(fmt_body).to_bytes(4, 'little') + fmt_body
+    data_chunk = b'data' + data_length.to_bytes(4, 'little') + b'\x00' * data_length
+    body = b'WAVE' + fmt_chunk + data_chunk
+    return b'RIFF' + len(body).to_bytes(4, 'little') + body
+
+
+def test_extensible_reports_valid_bits_not_container_width(tmp_path, monkeypatch):
+    import struct
+    # 24-bit signal padded into 32-bit words: wBitsPerSample is the container
+    # width, wValidBitsPerSample (fmt body + 18) is the real depth.
+    # Mutagen also sniffs by content, so disable the supplementary pass to pin the
+    # parser's own arithmetic rather than a dependency's.
+    monkeypatch.setattr('backend.parsers.audio.extract_mutagen', lambda path, result: None)
+    subformat = bytes.fromhex('0100000000001000800000aa00389b71')
+    fmt_body = (struct.pack('<HHIIHH', 0xFFFE, 2, 48000, 48000 * 8, 8, 32)
+                + struct.pack('<HHI', 22, 24, 0x3) + subformat)
+    path = tmp_path / 'twenty-four-in-thirty-two.wav'
+    path.write_bytes(_riff_wav(fmt_body, 4800 * 8))
+    result = analyze(path, path.name)
+    assert result['facts']['codec'] == 'Extensible'
+    assert result['facts']['bit_depth'] == 24
+    assert result['facts']['container_bit_depth'] == 32
+    assert result['facts']['block_align'] == 8
+    assert result['facts']['duration'] == 0.1
+    # Plain PCM keeps a single bit depth with no container qualifier.
+    assert 'container_bit_depth' not in analyze(FIX / 'reference.wav', 'reference.wav')['facts']
+
+
+def test_wav_duration_falls_back_when_avg_bytes_per_sec_is_zero(tmp_path, monkeypatch):
+    import struct
+    # nAvgBytesPerSec is 0, as some recorders write. Duration must come from
+    # sample_rate x block_align (8000 x 2 = 16000 B/s) instead of disappearing.
+    # Mutagen would happily compute that duration itself, so disable it: the
+    # fallback being asserted is the parser's.
+    monkeypatch.setattr('backend.parsers.audio.extract_mutagen', lambda path, result: None)
+    zero_rate = tmp_path / 'zero-byte-rate.wav'
+    zero_rate.write_bytes(_riff_wav(struct.pack('<HHIIHH', 1, 1, 8000, 0, 2, 16), 4000))
+    result = analyze(zero_rate, zero_rate.name)
+    assert result['facts']['duration'] == .25
+    assert result['facts']['sample_rate'] == 8000
+    # With neither a byte rate nor a sample rate the parser must decline instead of
+    # dividing by zero. A 0.0 may still appear from the supplementary Mutagen pass,
+    # so accept either an explicit null or a zero, never an invented positive value.
+    no_rate = tmp_path / 'no-rate.wav'
+    no_rate.write_bytes(_riff_wav(struct.pack('<HHIIHH', 1, 1, 0, 0, 2, 16), 4000))
+    assert analyze(no_rate, no_rate.name)['facts']['duration'] is None

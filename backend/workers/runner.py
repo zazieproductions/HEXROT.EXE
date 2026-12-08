@@ -70,7 +70,9 @@ def execute(path: Path, decoder: str, timeout: float, memory_mb: int, cancel: th
     output = child['stdout'] if child else ''
     errors = child['stderr'] if child else sandbox_error
     fields = interpret(decoder,output)
-    logical_safe = [('<INPUT>' if x == str(path) else x) for x in logical]
+    # command() is built from `target`, which is the sandbox bind path on Linux and the
+    # workspace path elsewhere; redact that exact argument so both read as <INPUT>.
+    logical_safe = [('<INPUT>' if x == target else x) for x in logical]
     return {'decoder':decoder, 'version':versions.get(decoder), 'invocation':logical_safe, 'sandbox_invocation':safe,
             'exit_code':code, 'sandbox_exit_code':proc.returncode, 'infrastructure_error':infrastructure_error,
             'accepted':accepted(decoder,code,output,errors) if child else None, 'resource_exceeded':resource_exceeded,

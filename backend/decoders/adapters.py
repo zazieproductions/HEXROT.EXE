@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 import os
+from functools import lru_cache
 from pathlib import Path
 
 ADAPTERS = {
@@ -25,7 +26,15 @@ def executable_for(name: str) -> str | None:
     return None
 
 
-def inventory() -> list[dict]:
+@lru_cache(maxsize=1)
+def inventory() -> tuple[dict, ...]:
+    """Resolve the adapters once per process; callers only read the entries.
+
+    Availability only changes by installing or removing binaries, while this is read
+    on every /api/health poll and before every decoder execution: probing the
+    filesystem and spawning `ffmpeg -version` per file in a 300-execution job was
+    pure overhead.
+    """
     result = []
     for key, adapter in ADAPTERS.items():
         path = executable_for(adapter['executable'])
@@ -35,7 +44,13 @@ def inventory() -> list[dict]:
                 if key == 'sndfile-info':
                     import ctypes
                     import ctypes.util
-                    library = ctypes.CDLL(ctypes.util.find_library('sndfile'))
+                    # The CLI reports no version flag, so read it from the installed
+                    # library instead. This is the linked library's version, which is
+                    # the same package the sndfile-info binary ships with.
+                    library_name = ctypes.util.find_library('sndfile')
+                    if not library_name:
+                        raise OSError('libsndfile shared library not found')
+                    library = ctypes.CDLL(library_name)
                     library.sf_version_string.restype = ctypes.c_char_p
                     version = library.sf_version_string().decode('utf-8', 'replace')
                 else:
@@ -43,7 +58,7 @@ def inventory() -> list[dict]:
                     version = (proc.stdout or proc.stderr).splitlines()[0][:200]
             except (OSError, subprocess.TimeoutExpired, TypeError, AttributeError): version = 'Version unavailable'
         result.append({'id':key,'label':adapter['label'],'available':bool(path),'version':version})
-    return result
+    return tuple(result)
 
 
 def command(decoder: str, input_path: str) -> list[str]:
@@ -51,7 +66,7 @@ def command(decoder: str, input_path: str) -> list[str]:
     executable = executable_for(ADAPTERS[decoder]['executable'])
     if not executable: raise ValueError(f'{decoder} is not installed')
     if decoder == 'ffmpeg':
-        return [executable,'-v','error','-nostdin','-threads','1','-i',input_path,'-map','0:a:0','-f','hash','-hash','sha256','-']
+        return [executable,'-v','warning','-nostdin','-threads','1','-i',input_path,'-map','0:a:0','-f','hash','-hash','sha256','-']
     if decoder == 'ffprobe':
         return [executable,'-v','error','-show_entries','format=duration:stream=codec_name,sample_rate,channels,bits_per_sample,duration','-of','json',input_path]
     return [executable,input_path]
@@ -81,10 +96,21 @@ def interpret(decoder: str, stdout: str) -> dict:
     return result
 
 
+# FFmpeg logs skipped or corrupt input — often only as warnings — but still exits 0
+# with a hash of the decodable prefix, so its exit status alone is not acceptance.
+_DAMAGED_INPUT = re.compile(
+    r'(?i)(?:Packet corrupt|Error while decoding stream|Error submitting packet to decoder|Header missing'
+    r'|Failed to read frame size|invalid frame header|corrupt decoded frame'
+    r'|skipping \d+ bytes of junk|Truncating packet of size)'
+)
+
+
 def accepted(decoder: str, exit_code: int, stdout: str, stderr: str) -> bool | None:
-    """sndfile-info can exit zero even when it cannot open the input."""
+    """Exit zero is not a clean decode: FFmpeg and sndfile-info both report damage in text."""
     if exit_code != 0:
         return False
+    if decoder == 'ffmpeg':
+        return not _DAMAGED_INPUT.search(stderr)
     if decoder == 'sndfile-info':
         output = stdout + '\n' + stderr
         if re.search(r'(?im)^Error\s*:\s*Not able to open input file', output) or 'Format not recognised.' in output:

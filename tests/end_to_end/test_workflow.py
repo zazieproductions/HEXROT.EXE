@@ -265,3 +265,28 @@ def test_boundary_strategies_via_api(tmp_path):
         body = response.json()
         assert len(body['files']) == 1
         assert body['files'][0]['mutation']['strategy'] == strategy
+
+
+def test_inapplicable_strategy_returns_422_not_an_empty_batch(tmp_path):
+    """A strategy the input cannot support is a client error, not a 200 with zero files."""
+    client = TestClient(create_app(tmp_path))
+    sid = client.post('/api/sessions/demo').json()['session']['id']
+    # max_syncsafe needs an ID3v2 header; the demo fixture is RIFF/WAVE.
+    response = client.post(f'/api/sessions/{sid}/mutations',
+                           json={'count': 2, 'seed': 1, 'strategies': ['max_syncsafe']})
+    assert response.status_code == 422, response.text
+    assert 'ID3v2' in response.json()['detail']
+    assert len(client.get(f'/api/sessions/{sid}').json()['files']) == 1  # original only
+
+
+def test_partial_batch_returns_the_variants_it_could_build(tmp_path):
+    """One unusable strategy must not discard the variants that did work."""
+    client = TestClient(create_app(tmp_path))
+    sid = client.post('/api/sessions/demo').json()['session']['id']
+    response = client.post(f'/api/sessions/{sid}/mutations',
+                           json={'count': 2, 'seed': 1, 'strategies': ['invalid_encoding', 'signature']})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [f['mutation']['strategy'] for f in body['files']] == ['signature']
+    assert body['manifest']['count_requested'] == 2
+    assert body['manifest']['count_generated'] == 1

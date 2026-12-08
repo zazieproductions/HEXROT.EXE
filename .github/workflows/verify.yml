@@ -23,6 +23,21 @@ jobs:
           sudo apt-get install -y bubblewrap ffmpeg
       - name: Create reproducible audio fixtures
         run: python scripts/generate_fixtures.py
+      - name: Decoder-gated tests must not skip
+        # ffmpeg and bubblewrap were just installed, so a skip here means the
+        # decoder, sandbox or acceptance path was never executed.
+        run: |
+          set -eo pipefail
+          python -m pytest -v -rs \
+            tests/unit/test_parsers.py::test_generated_flac_and_mp3_metadata \
+            tests/integration/test_sandbox.py::test_decoder_real_results_and_output_hash \
+            tests/integration/test_ffmpeg_acceptance.py \
+            tests/end_to_end/test_workflow.py::test_cancel_stops_actual_decoder_worker \
+            2>&1 | tee "$RUNNER_TEMP/decoder-gated.log"
+          if grep 'SKIPPED' "$RUNNER_TEMP/decoder-gated.log"; then
+            echo "::error::A decoder-gated test skipped despite installed ffmpeg and bubblewrap."
+            exit 1
+          fi
       - name: Run Python unit tests
         run: python -m pytest tests/unit/ -v
       - name: Run Python integration tests

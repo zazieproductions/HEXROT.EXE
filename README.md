@@ -11,7 +11,7 @@ A local-first audio-format research workstation for real bytes, deterministic va
 
 <div align="center">
   <a href="#quickstart"><img alt="version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-FF6B6B?style=flat-square&amp;labelColor=101713"/></a>
-  <a href="#verification"><img alt="52 passed, 6 skipped" src="https://img.shields.io/badge/tests-52%20passed%20%2F%206%20skipped-6EE7A8?style=flat-square&amp;labelColor=101713"/></a>
+  <a href="#verification"><img alt="64 passed, 8 skipped" src="https://img.shields.io/badge/tests-64%20passed%20%2F%208%20skipped-6EE7A8?style=flat-square&amp;labelColor=101713"/></a>
   <a href="#quickstart"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-5AC8F5?style=flat-square&amp;labelColor=101713"/></a>
   <a href="#quickstart"><img alt="Node 20.19+ or 22.12+" src="https://img.shields.io/badge/node-20.19%2B%20%7C%2022.12%2B-5AC8F5?style=flat-square&amp;labelColor=101713"/></a>
   <a href="#decoders--isolation"><img alt="Linux + macOS" src="https://img.shields.io/badge/platform-Linux%20%2B%20macOS-B99CFF?style=flat-square&amp;labelColor=101713"/></a>
@@ -30,13 +30,13 @@ A local-first audio-format research workstation for real bytes, deterministic va
 
 ## At a glance
 
-| `0.2.0` | `58` | `52 / 6` | `16` | `3` | `16` | `7` |
+| `0.2.0` | `72` | `64 / 8` | `16` | `3` | `16` | `7` |
 |:--:|:--:|:--:|:--:|:--:|:--:|:--:|
 | release | tests collected | passed / env-skipped | mutation strategies | decoder adapters | API endpoints | CI jobs configured |
 
 | Plane | State in this checkout | What that means |
 |---|---|---|
-| <span style="color:#2fe58f">●</span> Backend core | **Verified** | `52 passed, 6 skipped`; parsers, large streamed uploads, range playback, mutation, API, storage, and reports exercised |
+| <span style="color:#2fe58f">●</span> Backend core | **Verified** | `64 passed, 8 skipped`; parsers, large streamed uploads, range playback, mutation, API, storage, and reports exercised |
 | <span style="color:#2fe58f">●</span> Frontend | **Verified** | `tsc --noEmit` clean; Vite production build `858.87 kB` (`480.45 kB` gzip) |
 | <span style="color:#5fe6ff">●</span> Browser-only preview | **Implemented; not E2E-tested here** | In-browser parsing and real-time audio playback; no persistence, no mutation files, no decoder jobs |
 | <span style="color:#ffb454">●</span> Decoder execution | **Gated, not exercised here** | Requires a passing sandbox self-test plus an allowlisted decoder; both absent in this container |
@@ -689,6 +689,7 @@ The host records `abnormal: true`, `signal: 11`, and keeps `exit_code: -11`. A n
 | One decoder accepts, another rejects | `Parser discrepancy` | Observed parser divergence; not a vulnerability |
 | All decoders reject | `Expected rejection` | A malformed file was rejected; this is a normal outcome |
 | Accepted decoders report different channels | `Parser discrepancy` | Reported property divergence |
+| Accepted decoders report different sample rates | `Parser discrepancy` | Reported property divergence |
 | Accepted decoders report different durations (> 1 ms) | `Parser discrepancy` | Reported duration divergence |
 | Accepted decoders produce different decoded hashes | `Parser discrepancy` | Decoded output divergence |
 | Timeout, resource flag, or RSS > 80% of limit | `Resource anomaly` | Resource pressure, not exploitability |
@@ -1058,7 +1059,7 @@ dist/index.html  858.87 kB │ gzip: 480.45 kB
 
 | Job | Runner | What it does | Status here |
 |---|---|---|---|
-| `python-backend` | ubuntu-latest | Installs bubblewrap + ffmpeg, runs unit/integration/e2e | Configured, not observed |
+| `python-backend` | ubuntu-latest | Installs bubblewrap + ffmpeg, runs unit/integration/e2e, and fails if a decoder-gated test skips | Configured, not observed |
 | `python-backend-macos` | macos-latest | Unit + integration with `continue-on-error` | Configured, not observed |
 | `python-backend-no-sandbox` | ubuntu-latest | Asserts execution is disabled without a sandbox | Configured, not observed |
 | `react-frontend` | ubuntu-latest | `npm ci`, typecheck, production build | Configured, not observed |

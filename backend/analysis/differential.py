@@ -18,7 +18,8 @@ def compare(files: list[dict], runs: list[dict], triage: list[dict]) -> list[dic
             findings.append({'classification':'Parser discrepancy','detail':'At least one decoder accepted this input while another rejected it.'})
         elif rejected and not accepted:
             findings.append({'classification':'Expected rejection','detail':f'{len(rejected)} decoder run(s) rejected this input and none accepted it; rejection alone is not a vulnerability.'})
-        for key,title,tolerance in [('channels','channel counts',0),('duration','durations',0.001)]:
+        # Reported properties that must agree between decoders that accepted the input.
+        for key,title,tolerance in [('channels','channel counts',0),('sample_rate','sample rates',0),('duration','durations',0.001)]:
             vals = [r['result'][key] for r in accepted if r['result'].get(key) is not None]
             if len(vals)>1 and max(vals)-min(vals)>tolerance:
                 findings.append({'classification':'Parser discrepancy','detail':f'Decoders reported different {title}: {sorted(set(vals))}.'})

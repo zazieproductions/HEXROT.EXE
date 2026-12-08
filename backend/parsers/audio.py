@@ -92,6 +92,13 @@ def parse_riff_aiff(data: bytes, result: dict, fmt: str) -> None:
             codec, channels, rate, byte_rate, align, bits = struct.unpack_from('<HHIIHH', data, body)
             result['facts'].update({'codec': {1:'PCM', 3:'IEEE float', 0xfffe:'Extensible'}.get(codec, f'WAVE codec 0x{codec:04X}'),
                                     'channels': channels, 'sample_rate': rate, 'bit_depth': bits, 'block_align': align})
+            if codec == 0xfffe and actual >= 20:
+                # WAVE_FORMAT_EXTENSIBLE keeps wValidBitsPerSample at fmt body + 18, while
+                # wBitsPerSample is only the container width: without this, the most common
+                # pro-audio layout (24-bit signal in 32-bit words) reads as genuine 32-bit.
+                valid_bits = int.from_bytes(data[body+18:body+20], 'little')
+                if 0 < valid_bits < bits:
+                    result['facts'].update({'container_bit_depth': bits, 'bit_depth': valid_bits})
         elif fmt == 'WAV' and raw_id == b'data':
             data_bytes = actual
             chunk_item['audio_offset'] = body
@@ -117,8 +124,15 @@ def parse_riff_aiff(data: bytes, result: dict, fmt: str) -> None:
         pos = next_pos
     if pos < limit and limit - pos < 8:
         warning(result, f'{limit-pos} unparsed byte(s) inside the container.', pos)
-    if data_bytes is not None and byte_rate:
-        result['facts']['duration'] = round(data_bytes / byte_rate, 6)
+    if data_bytes is not None:
+        # Duration uses the bytes actually present, not the declared chunk size, so a
+        # truncated file reports its playable length. nAvgBytesPerSec is authoritative
+        # when set, but real-world WAVs sometimes carry 0 there; fall back to
+        # sample_rate x block_align rather than dropping the duration fact.
+        facts = result['facts']
+        bytes_per_second = byte_rate or (facts.get('sample_rate') or 0) * (facts.get('block_align') or 0)
+        if bytes_per_second:
+            facts['duration'] = round(data_bytes / bytes_per_second, 6)
     if len(result['chunks']) >= 4096:
         warning(result, 'Chunk count limit reached; remaining structure was not parsed.', pos)
     result['chunks'].sort(key=lambda c: c['offset'])
