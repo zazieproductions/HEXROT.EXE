@@ -69,27 +69,28 @@ jobs:
         run: python scripts/generate_fixtures.py
       - name: Probe sandbox and decoder execution
         run: |
-          probe () {
-            sandbox-exec -p "$2" /usr/bin/true >/tmp/o 2>/tmp/e
-            echo "CASE $1 rc=$? out=$(cat /tmp/o) err=$(cat /tmp/e)"
-          }
-          probe allow '(version 1)(allow default)'
-          probe deny_basic '(version 1)(deny default)(allow process-exec (literal "/usr/bin/true"))(allow file-read* (subpath "/usr") (subpath "/System"))(allow sysctl-read)'
-          probe deny_readall '(version 1)(deny default)(allow process-exec (literal "/usr/bin/true"))(allow file-read*)(allow sysctl-read)'
-          probe deny_mach '(version 1)(deny default)(allow process-exec (literal "/usr/bin/true"))(allow file-read* (subpath "/usr") (subpath "/System"))(allow sysctl-read)(allow mach-lookup)(allow process-info*)'
           python - <<'PY'
-          import json, subprocess
+          import subprocess, sys
           from pathlib import Path
-          from backend.workers.isolation import isolation_status, _macos_self_test_command
-          from backend.workers.runner import execute
-          proc = subprocess.run(_macos_self_test_command(), capture_output=True, timeout=15)
-          print('self-test rc', proc.returncode)
-          print('self-test stderr', proc.stderr.decode(errors='replace')[:2000])
-          print('status', json.dumps(isolation_status()))
-          result = execute(Path('tests/fixtures/reference.wav').resolve(), 'ffmpeg', 5, 1024)
-          keys = ('exit_code', 'sandbox_exit_code', 'infrastructure_error', 'accepted', 'stderr')
-          print('execute', json.dumps({k: result[k] for k in keys}, indent=2)[:3000])
+          interpreter = str(Path(sys.executable).resolve())
+          base = '(deny default)(allow sysctl-read)'
+          cases = {
+            'allow_true': ('(version 1)(allow default)', ['/usr/bin/true']),
+            'deny_true_system': ('(version 1)' + base + '(allow process-exec (literal "/usr/bin/true"))(allow file-read* (subpath "/usr") (subpath "/System") (subpath "/Library") (subpath "/private/var/db/dyld"))', ['/usr/bin/true']),
+            'deny_true_allread': ('(version 1)' + base + '(allow process-exec (literal "/usr/bin/true"))(allow file-read*)', ['/usr/bin/true']),
+            'deny_true_allread_ipc': ('(version 1)' + base + '(allow process-exec (literal "/usr/bin/true"))(allow file-read*)(allow ipc-posix-shm)(allow mach-lookup)', ['/usr/bin/true']),
+            'allow_python': ('(version 1)(allow default)', [interpreter, '-I', '-S', '-c', 'print("ok")']),
+            'deny_python_allread': ('(version 1)' + base + f'(allow process-exec (literal "{interpreter}"))(allow process-fork)(allow file-read*)', [interpreter, '-I', '-S', '-c', 'print("ok")']),
+            'deny_python_prefix': ('(version 1)' + base + f'(allow process-exec (literal "{interpreter}"))(allow process-fork)(allow file-read* (subpath "/usr") (subpath "/System") (subpath "/Library") (subpath "/private/var/db/dyld") (subpath "{sys.base_prefix}"))', [interpreter, '-I', '-S', '-c', 'print("ok")']),
+          }
+          for name, (profile, command) in cases.items():
+              proc = subprocess.run(['/usr/bin/sandbox-exec', '-p', profile, *command], capture_output=True, timeout=60)
+              print('CASE', name, 'rc', proc.returncode, '| err', proc.stderr.decode(errors='replace')[:400].replace('\n', ' '), '| out', proc.stdout.decode(errors='replace')[:200].strip())
           PY
+          echo '--- sandbox denials ---'
+          sudo log show --last 4m --predicate 'sender == "Sandbox" OR eventMessage CONTAINS[c] "deny"' --style compact 2>/dev/null | tail -40
+          echo '--- diagnostic report ---'
+          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5
       - name: Require decoder execution on macOS
         run: python -c "from backend.workers.isolation import isolation_status; s = isolation_status(); assert s['available'], s['reason']"
       - name: Run Python unit tests
