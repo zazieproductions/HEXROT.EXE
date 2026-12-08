@@ -135,7 +135,7 @@ def isolation_status() -> dict:
             if proc.returncode != 0:
                 detail=(proc.stderr or proc.stdout).decode(errors='replace').strip()[:250] or f'exit {proc.returncode}'
                 return {'available':False,'mechanism':'macOS sandbox-exec','egress':'unavailable','reason':'Sandbox self-test failed: '+detail}
-            return {'available':True,'mechanism':'macOS sandbox-exec (experimental, unverified on Apple Silicon)','egress':'blocked','reason':'Sandbox self-test passed with deny-by-default profile; network and non-allowlisted file access are denied. This is not independently validated — use a disposable VM for high-risk files.'}
+            return {'available':True,'mechanism':'macOS sandbox-exec (experimental; exercised on Apple Silicon CI)','egress':'blocked','reason':'Sandbox self-test passed with deny-by-default profile; network and non-allowlisted file access are denied. This is not independently audited — use a disposable VM for high-risk files.'}
         return {'available':False,'mechanism':'none','egress':'unavailable','reason':'Only Linux bubblewrap and macOS sandbox-exec are supported.'}
     except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
         return {'available':False,'mechanism':'OS sandbox','egress':'unavailable','reason':f'Sandbox self-test failed: {exc}'}

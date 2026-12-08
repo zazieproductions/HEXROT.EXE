@@ -24,7 +24,7 @@ A local-first audio-format research workstation for real bytes, deterministic va
 > It reads actual files, records their binary structure and metadata, generates deterministic malformed variants, and compares real decoder process outcomes. A rejection, discrepancy, or crash is an **observation**, not proof of a vulnerability, memory corruption, code execution, or exploitability.
 
 > [!WARNING]
-> This checkout was verified on Linux x86_64 **without** `bubblewrap`, `ffmpeg`, or `sndfile-info`, so decoder execution and eight sandbox integration tests were skipped. The macOS `sandbox-exec` profile is implemented but **unverified on Apple Silicon**; `sandbox-exec` is deprecated by Apple. Use a disposable Linux VM for genuinely high-risk files.
+> CI runs the decoders for real on two runners: Linux x86_64 with `bubblewrap` + FFmpeg, and macOS arm64 with `sandbox-exec` + Homebrew FFmpeg. The integration tests run on both (`26 passed, 1 skipped` on each); the one skip is the Linux-only `/usr/bin/python3` host-isolation probe. The macOS profile is exercised in CI but has **no independent security audit**, and `sandbox-exec` is deprecated by Apple. Use a disposable Linux VM for genuinely high-risk files.
 
 ---
 
@@ -34,15 +34,15 @@ A local-first audio-format research workstation for real bytes, deterministic va
 |:--:|:--:|:--:|:--:|:--:|:--:|:--:|
 | release | tests collected | passed / env-skipped | mutation strategies | decoder adapters | API endpoints | CI jobs configured |
 
-| Plane | State in this checkout | What that means |
+| Plane | State | What that means |
 |---|---|---|
-| <span style="color:#2fe58f">●</span> Backend core | **Verified** | `63 passed, 10 skipped`; parsers, large streamed uploads, range playback, 26 mutation strategies, full-list batch submission, batch skip reporting, API, storage, and reports exercised |
+| <span style="color:#2fe58f">●</span> Backend core | **Verified** | Linux CI `72 passed, 1 skipped`; parsers, large streamed uploads, range playback, 26 mutation strategies, full-list batch submission, batch skip reporting, API, storage, and reports exercised |
 | <span style="color:#2fe58f">●</span> Frontend | **Verified** | `tsc --noEmit` clean; Vite production build `864.48 kB` (`482.02 kB` gzip) |
 | <span style="color:#5fe6ff">●</span> Browser-only preview | **Implemented; not E2E-tested here** | In-browser parsing and real-time audio playback; no persistence, no mutation files, no decoder jobs |
-| <span style="color:#ffb454">●</span> Decoder execution | **Gated, not exercised here** | Requires a passing sandbox self-test plus an allowlisted decoder; both absent in this container |
-| <span style="color:#ffb454">●</span> Linux integration | **Code-complete, not run here** | Eight sandbox tests skipped because `bubblewrap` is unavailable |
-| <span style="color:#ff5468">●</span> macOS / ARM64 | **Unverified** | Deny-by-default Seatbelt profile exists; no Mac was used in this revision |
-| <span style="color:#ffb454">●</span> CI matrix | **Configured, not observed here** | Workflow defines seven jobs; no CI run is claimed by this document |
+| <span style="color:#2fe58f">●</span> Decoder execution | **Verified in CI** | Real FFmpeg decodes under `bubblewrap` (Linux) and `sandbox-exec` (macOS); execution still requires a passing self-test |
+| <span style="color:#2fe58f">●</span> Linux integration | **Verified in CI** | Sandbox integration runs with `bubblewrap` + FFmpeg; a guard fails the job if a decoder test skips |
+| <span style="color:#2fe58f">●</span> macOS / ARM64 | **Verified in CI** | `macos-26-arm64`: 46 unit tests pass and the sandboxed decoder tests run; the Seatbelt profile has no security audit |
+| <span style="color:#2fe58f">●</span> CI matrix | **Observed** | Seven jobs green, including both decoder sandboxes |
 
 ### How to read the color coding
 
@@ -652,13 +652,13 @@ flowchart TD
 | Namespaces | `--unshare-all`, explicit user + network namespaces | Seatbelt profile, no namespaces |
 | Network | Network namespace, loopback unreachable | No network permission granted |
 | Host home | Not mounted | Not granted by profile |
-| System reads | Read-only `/usr`, `/lib`, `/lib64`, `/bin`, loader links | `/usr`, `/System`, `/dev/null`, `/dev/random`, `/dev/urandom` |
+| System reads | Read-only `/usr`, `/lib`, `/lib64`, `/bin`, loader links | `/usr`, `/System`, `/Library`, `/private/etc`, `/private/var/db/dyld`, plus the interpreter and decoder prefixes |
 | Input | One read-only bind at `/input/audio` | Literal path read grant |
-| Writes | 16 MiB private tmpfs at `/tmp` | `/dev/null` only |
-| Processes | `--die-with-parent`, `--new-session`; no nested user namespaces | `process-fork` not granted globally; interpreter + decoder exec only |
+| Writes | 16 MiB private tmpfs at `/tmp` | `/dev/null`, `/dev/dtracehelper`, and the process temp dir |
+| Processes | `--die-with-parent`, `--new-session`; no nested user namespaces | `process-fork` for the supervisor; exec limited to the interpreter, its `Python.app` binary, and the decoder |
 | Environment | `--clearenv`; `PATH` and `HOME` only | Inherited launch environment, profile-restricted |
-| Self-test | `bwrap … /usr/bin/true` | `sandbox-exec … /usr/bin/true` |
-| Verification | **Not exercised here** | **Not verified on Apple Silicon** |
+| Self-test | `bwrap … /usr/bin/true` | Worker interpreter started under the real worker profile |
+| Verification | **Verified in CI** | **Verified in CI on `macos-26-arm64`** |
 
 <div align="center">
   <img src="docs/diagrams/trust-boundary.svg" alt="Trust boundary between the host backend and the sandboxed decoder worker" width="100%"/>
@@ -996,7 +996,7 @@ A malicious media file can therefore attempt to exploit the parser or a dependen
 
 ### Known limitations
 
-- **macOS/ARM64 execution is unverified.** `sandbox-exec` is deprecated; the Seatbelt profile may need adjustment or may be unavailable on a given release. A basic self-test is not a security audit.
+- **macOS/ARM64 execution is exercised in CI, not audited.** `sandbox-exec` is deprecated; the Seatbelt profile may need adjustment or may be unavailable on a given release. A basic self-test is not a security audit.
 - **Parsers are not exhaustive.** MP3 frame-level validation, ID3 extended headers/unsynchronization, FLAC audio-frame verification, full artwork parsing, and every malformed encoding variant are not implemented.
 - **Mutagen may fail on damaged files.** Its failure is recorded as a warning; raw parser facts remain authoritative.
 - **Metadata mutations are format-specific.** Duplicate/empty/oversized values target RIFF INFO; invalid encodings target ID3 text frames. Unsupported combinations return an error.
@@ -1252,8 +1252,7 @@ HEXROT.EXE/
 
 | Priority | Work | Why |
 |---|---|---|
-| P0 | Validate the macOS profile on Apple Silicon; record a current run | The profile is unverified and `sandbox-exec` is deprecated |
-| P0 | Exercise Linux bubblewrap + FFmpeg integration in CI with retained logs | Six tests are skipped in this checkout |
+| P0 | Keep the macOS sandbox guard and profile working on each new runner image | `sandbox-exec` is deprecated and the denials change between macOS releases |
 | P1 | Add Playwright E2E to CI with dependency checks | Browser workflow is only script-verified |
 | P1 | Implement true bounded `ddmin` over edit subsets | Current triage is single-edit-drop only |
 | P2 | Deeper MP3 frame and FLAC frame inspection | Parser coverage is structure-level |

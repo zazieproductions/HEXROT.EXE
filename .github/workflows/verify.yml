@@ -67,23 +67,6 @@ jobs:
           PY
       - name: Create reproducible audio fixtures
         run: python scripts/generate_fixtures.py
-      - name: Probe sandbox and decoder execution
-        run: |
-          set +e
-          python - <<'PY'
-          import json, subprocess
-          from pathlib import Path
-          from backend.workers.isolation import isolation_status, _macos_self_test_command
-          from backend.workers.runner import execute
-          proc = subprocess.run(_macos_self_test_command(), capture_output=True, timeout=30)
-          print('self-test rc', proc.returncode, '|', proc.stderr.decode(errors='replace')[:500])
-          print('status', json.dumps(isolation_status()))
-          result = execute(Path('tests/fixtures/reference.wav').resolve(), 'ffmpeg', 5, 1024)
-          keys = ('exit_code', 'sandbox_exit_code', 'infrastructure_error', 'accepted', 'stderr')
-          print('execute', json.dumps({k: result[k] for k in keys}, indent=2)[:2500])
-          PY
-          echo '--- sandbox denials ---'
-          sudo log show --last 2m --predicate 'eventMessage CONTAINS[c] "deny" AND (eventMessage CONTAINS[c] "python" OR eventMessage CONTAINS[c] "ffmpeg" OR eventMessage CONTAINS[c] "sandbox-exec")' --style compact 2>/dev/null | tail -30
       - name: Require decoder execution on macOS
         run: python -c "from backend.workers.isolation import isolation_status; s = isolation_status(); assert s['available'], s['reason']"
       - name: Run Python unit tests

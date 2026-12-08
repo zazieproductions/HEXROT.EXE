@@ -15,8 +15,7 @@
 
 | Priority | Work | Why it matters |
 |---|---|---|
-| P0 | Validate the macOS `sandbox-exec` profile on current Apple Silicon and record the run | The profile is unverified and `sandbox-exec` is deprecated |
-| P0 | Run the full bubblewrap + FFmpeg integration suite on a disposable Linux runner and retain current logs | Six tests are environment-skipped in the recorded checkout |
+| P0 | Keep the macOS `sandbox-exec` profile and its CI guard working on each new runner image | `sandbox-exec` is deprecated and the denials change between releases |
 | P1 | Add Playwright browser E2E to CI with explicit Chromium/dependency checks | `scripts/ui_e2e.mjs` is currently a manual check |
 | P1 | Replace single-edit-drop triage with a budgeted `ddmin` over edit subsets | Current triage identifies candidates, not minimal reproducers |
 | P2 | MP3 frame-level validation and FLAC audio-frame verification | Parsing is currently structure- and metadata-level |

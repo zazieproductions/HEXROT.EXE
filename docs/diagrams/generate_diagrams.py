@@ -320,7 +320,7 @@ def architecture():
     s.append(card(924, 982, 454, 104, AMBER, "DECODERS",
                   "ffmpeg · ffprobe · sndfile-info. Fixed allowlist. ffmpeg emits decoded-output SHA-256; sndfile-info can exit 0 on rejection.", kicker="argv only"))
 
-    s.append(txt(40, 1130, "⚠  Shared kernel, not a disposable VM. The macOS Seatbelt profile is experimental and unverified on Apple Silicon.", size=8.5, fill=AMBER))
+    s.append(txt(40, 1130, "⚠  Shared kernel, not a disposable VM. The macOS Seatbelt profile is experimental and has no independent security audit.", size=8.5, fill=AMBER))
     s.append(txt(1400, 1130, "diagram: docs/diagrams/architecture.svg", size=8, fill=DIM, anchor="end"))
     return document(1440, 1150, "".join(s), PURPLE, "HEXROT.EXE architecture")
 
@@ -483,7 +483,7 @@ def trust():
     s.append(rect(60, 744, 1320, 54, AMBER_DIM, AMBER, 8, 1))
     s.append(txt(82, 768, "STILL SHARED:", size=9, fill=AMBER, weight=700, ls=1))
     s.append(txt(170, 768, "the host kernel, the container runtime, and any decoder or library vulnerability. Use a disposable Linux VM for high-risk files.", size=9, fill=MUTED))
-    s.append(txt(82, 785, "The macOS Seatbelt profile is deny-by-default but has not been independently validated on current Apple Silicon; sandbox-exec is deprecated by Apple.", size=8.2, fill=DIM))
+    s.append(txt(82, 785, "The macOS Seatbelt profile is deny-by-default, is exercised in CI on Apple Silicon, and has no independent security audit; sandbox-exec is deprecated by Apple.", size=8.2, fill=DIM))
 
     return document(1440, 830, "".join(s), GREEN, "HEXROT.EXE trust boundary")
 
