@@ -24,7 +24,7 @@ A local-first audio-format research workstation for real bytes, deterministic va
 > It reads actual files, records their binary structure and metadata, generates deterministic malformed variants, and compares real decoder process outcomes. A rejection, discrepancy, or crash is an **observation**, not proof of a vulnerability, memory corruption, code execution, or exploitability.
 
 > [!WARNING]
-> This checkout was verified on Linux x86_64 **without** `bubblewrap`, `ffmpeg`, or `sndfile-info`, so decoder execution and eight sandbox integration tests were skipped. The macOS `sandbox-exec` profile is implemented but **unverified on Apple Silicon**; `sandbox-exec` is deprecated by Apple. Use a disposable Linux VM for genuinely high-risk files.
+> This checkout was verified locally on Linux x86_64 **without** `bubblewrap`, `ffmpeg`, or `sndfile-info`, so decoder execution and all eight integration tests were skipped here. The macOS `sandbox-exec` profile is implemented but **unverified on Apple Silicon**; `sandbox-exec` is deprecated by Apple. Use a disposable Linux VM for genuinely high-risk files.
 
 ---
 
@@ -40,9 +40,9 @@ A local-first audio-format research workstation for real bytes, deterministic va
 | <span style="color:#2fe58f">●</span> Frontend | **Verified** | `tsc --noEmit` clean; Vite production build `864.48 kB` (`482.02 kB` gzip) |
 | <span style="color:#5fe6ff">●</span> Browser-only preview | **Implemented; not E2E-tested here** | In-browser parsing and real-time audio playback; no persistence, no mutation files, no decoder jobs |
 | <span style="color:#ffb454">●</span> Decoder execution | **Gated, not exercised here** | Requires a passing sandbox self-test plus an allowlisted decoder; both absent in this container |
-| <span style="color:#ffb454">●</span> Linux integration | **Code-complete, not run here** | Eight sandbox tests skipped because `bubblewrap` is unavailable |
+| <span style="color:#ffb454">●</span> Linux integration | **Code-complete, not run here** | All eight integration tests skipped because `bubblewrap` is unavailable |
 | <span style="color:#ff5468">●</span> macOS / ARM64 | **Unverified** | Deny-by-default Seatbelt profile exists; no Mac was used in this revision |
-| <span style="color:#ffb454">●</span> CI matrix | **Configured, not observed here** | Workflow defines seven jobs; no CI run is claimed by this document |
+| <span style="color:#2fe58f">●</span> CI matrix | **Observed on PR #11** | Seven workflow jobs passed on 2026-12-08, including the bubblewrap + FFmpeg job and its no-skip adversarial gate; this local container did not run them |
 
 ### How to read the color coding
 
@@ -148,8 +148,10 @@ Open **<http://127.0.0.1:5173>** and press `Ctrl+C` to stop both services. The l
 ### Linux
 
 ```sh
+# Node 22 LTS from nvm or nodejs.org. Older Ubuntu archives ship a Node that
+# Vite 7 does not support; check `node --version` before continuing.
 sudo apt-get update
-sudo apt-get install -y nodejs python3-venv bubblewrap ffmpeg libsndfile1 sndfile-programs
+sudo apt-get install -y python3-venv bubblewrap ffmpeg libsndfile1 sndfile-programs
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[test]'
@@ -433,7 +435,7 @@ All contain harmless synthesized PCM or text. Expectations are asserted by `test
 <div align="center">
   <img src="docs/screenshots/autopsy.png" alt="File Autopsy screen with chunk map, hex viewer, metadata preview, and SHA-256" width="82%"/>
   <br/>
-  <sub><strong>File Autopsy</strong> — real fixture, four parsed regions, selected <code>fmt</code> chunk highlighted in the hex viewer. Captured from this build against a live local engine.</sub>
+  <sub><strong>File Autopsy</strong> — real fixture, four parsed regions, live playback strip, and the default <code>data</code> region highlighted in the hex viewer. Captured from this build against a live local engine.</sub>
 </div>
 
 <div align="center">
@@ -453,6 +455,8 @@ All contain harmless synthesized PCM or text. Expectations are asserted by `test
   <br/>
   <sub><strong>Responsive layout</strong> — 390 px viewport; modules become a horizontal rail and the hex viewer splits offsets from bytes.</sub>
 </div>
+
+<sub>All four captures were regenerated on 2026-12-08 from this revision against a live loopback engine. The decoder view is intentionally the safe disabled path: no sandbox or decoder was installed in the capture environment.</sub>
 
 ---
 
@@ -535,7 +539,7 @@ Every history record contains:
   "seed": 42,
   "index": 1,
   "region": "any",
-  "size_limit": 33554432,
+  "size_limit": null,
   "metadata_size": 8192,
   "edits": [
     {
@@ -561,7 +565,7 @@ Every history record contains:
     "strategy": "chunk_length",
     "index": 1,
     "region": "any",
-    "size_limit": 33554432,
+    "size_limit": null,
     "metadata_size": 8192,
     "original_sha256": "…"
   }
@@ -1019,19 +1023,19 @@ Report suspected issues privately via the repository's security advisory mechani
   <img src="docs/diagrams/verification.svg" alt="Verification matrix: 73 collected, 63 passed, 10 skipped, and seven CI jobs" width="100%"/>
 </div>
 
-### Local run — 2026-12-06
+### Local run — 2026-12-08
 
 | Property | Value |
 |---|---|
 | Platform | Linux x86_64 (container) |
-| Python | `3.12.3` (project supports `≥3.11`) |
-| Node / npm | `24.22.1` / `11.19.1` |
+| Python | `3.11.2` (project supports `≥3.11`) |
+| Node / npm | `22.22.3` / `10.9.8` |
 | Sandbox | unavailable (`bubblewrap` not installed) |
 | Decoders | unavailable (`ffmpeg`, `sndfile-info` not installed) |
 
 ```console
 $ python -m pytest -q
-63 passed, 10 skipped, 1 warning
+63 passed, 10 skipped, 1 warning in 1.45s
 ```
 
 ```console
@@ -1043,7 +1047,7 @@ $ npm run build
 vite v7.3.7 building client environment for production...
 ✓ 2149 modules transformed.
 dist/index.html  864.48 kB │ gzip: 482.02 kB
-✓ built in 2.60s
+✓ built in 2.70s
 ```
 
 ### Test tiers
@@ -1054,7 +1058,7 @@ dist/index.html  864.48 kB │ gzip: 482.02 kB
 | `tests/unit` — mutation | 24 | 24 | 0 | Determinism, exact offsets, 26 strategies including ten adversarial experiments, dedup, skip reporting, replay inputs, original preservation |
 | `tests/unit` — supervisor | 3 | 3 | 0 | Real child execution, exit status, inherited rlimits |
 | `tests/unit` — triage | 4 | 4 | 0 | Observed-signal comparison, critical-edit direction, lossy-preview guard, edit cap |
-| `tests/integration` — sandbox | 8 | 0 | 8 | Decoder output hash, signal vs exit, host home/loopback denial, sndfile zero-exit, adversarial WAV/AIFC/FLAC/MP3 outcomes |
+| `tests/integration` — sandbox + adversarial | 8 | 0 | 8 | Decoder output hash, signal vs exit, host home/loopback denial, sndfile zero-exit, adversarial WAV/AIFC/FLAC/MP3 outcomes |
 | `tests/end_to_end` — API | 19 | 18 | 1 | Full workflow, >32 MiB streaming upload, range playback, path safety, origin policy, manifests, full strategy-list batch, skip/422 contract, reports, cancel |
 | **Total** | **73** | **63** | **10** | |
 
@@ -1066,7 +1070,7 @@ dist/index.html  864.48 kB │ gzip: 482.02 kB
 | `test_decoder_real_results_and_output_hash` | `bubblewrap` + `ffmpeg` | No sandbox, no decoder |
 | `test_supervisor_distinguishes_signal_and_exit_code` | `bubblewrap` | Sandbox unavailable |
 | `test_no_host_home_or_host_loopback_access` | `bubblewrap` | Sandbox unavailable |
-| `test_sndfile_info_zero_exit_can_still_mean_rejection` | `sndfile-info` | Tool not installed |
+| `test_sndfile_info_zero_exit_can_still_mean_rejection` | `bubblewrap` + `sndfile-info` | No sandbox; tool also not installed |
 | `test_cancel_stops_actual_decoder_worker` | `bubblewrap` + `ffmpeg` | No sandbox, no decoder |
 | `test_wav_decoder_facing_mutations_are_deterministic` | `bubblewrap` + `ffmpeg` | New decoder-level experiments are gated |
 | `test_flac_metadata_boundary_changes_the_decoded_outcome` | `bubblewrap` + `ffmpeg` | New decoder-level experiments are gated |
@@ -1075,17 +1079,19 @@ dist/index.html  864.48 kB │ gzip: 482.02 kB
 
 > **Skips are not passes.** They are environment-gated by design and must be re-run on a machine with the required tools before claiming decoder or isolation verification.
 
-### CI matrix (configured)
+### CI matrix (observed on PR #11, 2026-12-08)
 
-| Job | Runner | What it does | Status here |
+| Job | Runner | What it does | PR #11 result |
 |---|---|---|---|
-| `python-backend` | ubuntu-latest | Installs bubblewrap + ffmpeg, runs unit/integration/e2e, and fails if adversarial decoder tests skip | Configured, not observed |
-| `python-backend-macos` | macos-latest | Unit + integration with `continue-on-error` | Configured, not observed |
-| `python-backend-no-sandbox` | ubuntu-latest | Asserts execution is disabled without a sandbox | Configured, not observed |
-| `react-frontend` | ubuntu-latest | `npm ci`, typecheck, production build | Configured, not observed |
-| `mutation-reproducibility` | ubuntu-latest | Determinism, replay, dedup filters | Configured, not observed |
-| `parser-malformed-inputs` | ubuntu-latest | Empty/truncated/oversized/garbage inputs | Configured, not observed |
-| `api-contract` | ubuntu-latest | Health, manifest, dedup, boundary strategies | Configured, not observed |
+| `python-backend` | ubuntu-latest | Installs bubblewrap + ffmpeg, runs unit/integration/e2e, and fails if adversarial decoder tests skip | Passed |
+| `python-backend-macos` | macos-latest | Unit + integration on macOS; decoder tools installed best-effort | Passed |
+| `python-backend-no-sandbox` | ubuntu-latest | Asserts execution is disabled without a sandbox | Passed |
+| `react-frontend` | ubuntu-latest | `npm ci`, typecheck, production build | Passed |
+| `mutation-reproducibility` | ubuntu-latest | Determinism, replay, dedup filters | Passed |
+| `parser-malformed-inputs` | ubuntu-latest | Empty/truncated/oversized/garbage inputs | Passed |
+| `api-contract` | ubuntu-latest | Health, manifest, dedup, boundary strategies | Passed |
+
+> **What the CI observation does and does not prove.** All seven check runs passed on PR #11, including `python-backend` with `bubblewrap` + `ffmpeg` and a gate that fails if any adversarial decoder test skips. The push run for the merge commit on `main` recorded six passes and one cancelled macOS job, not a test failure. A green macOS job is not a substitute for validating the Seatbelt profile on current Apple Silicon; that path remains unverified here. This local container did not run CI.
 
 ### Browser end-to-end (optional, not run here)
 
@@ -1189,23 +1195,23 @@ HEXROT.EXE/
 │   └── reports/export.py       # Canonical JSON bundle + Markdown/HTML rendering
 ├── src/
 │   ├── App.tsx                 # Seven-module shell + status bar
-│   ├── components/             # Chrome (nav/topbar) + HexViewer
+│   ├── components/             # Chrome, HexViewer, AudioPlayback, Console, Palette
 │   ├── hooks/useWorkspace.ts   # Backend/browser mode, polling, actions
 │   ├── pages/                  # Autopsy, Metadata, Mutator, DecoderLab,
 │   │                           # Differential, CrashVault, Evidence
 │   ├── services/api.ts         # Loopback API client + formatting helpers
 │   ├── services/browserAnalysis.ts # Deliberately small in-browser parser
 │   ├── types/index.ts          # Shared frontend types
-│   └── index.css               # Dark research-console design system
+│   └── index.css               # Green-phosphor terminal system + reduced-motion rules
 ├── tests/
 │   ├── unit/                   # Parsers, mutation, supervisor, triage
-│   ├── integration/            # Sandbox + real decoder execution
+│   ├── integration/            # Sandbox + adversarial decoder experiments
 │   ├── end_to_end/             # API workflow and contracts
 │   └── fixtures/               # Seven deterministic synthetic audio files
 ├── scripts/
 │   ├── generate_fixtures.py    # Deterministic 8 kHz mono PCM fixtures
 │   ├── run-local.sh            # API + Vite launcher, loopback only
-│   └── ui_e2e.mjs              # Playwright browser workflow
+│   └── ui_e2e.mjs              # Playwright browser workflow + screenshots
 ├── docs/
 │   ├── diagrams/               # SVG sources + deterministic generator
 │   ├── screenshots/            # UI captures (regenerated by scripts/ui_e2e.mjs)
@@ -1217,6 +1223,8 @@ HEXROT.EXE/
 │   └── roadmap.md              # Roadmap and non-goals
 ├── public/fixtures/reference.wav # Browser-only demo fixture
 ├── .github/workflows/verify.yml  # Seven-job CI matrix
+├── .github/workflows/pages.yml   # GitHub Pages browser preview
+├── vite.config.ts              # Relative-base single-file production build
 ├── pyproject.toml              # Python package + pytest configuration
 ├── package.json                # React/Vite/Tailwind frontend
 └── SECURITY.md, CONTRIBUTING.md, LICENSE
@@ -1242,19 +1250,22 @@ HEXROT.EXE/
 ### Shipped in 0.2.0
 
 - Six boundary-value mutation strategies and format-aware chunk-level testing.
+- Ten decoder-facing experiments across WAV/AIFC/FLAC/MP3, with gated integration coverage.
 - SHA-256 deduplication during batch generation.
 - Structured reproduction manifests for every variant.
 - Bounded single-edit-drop triage (corrected in this revision to use the observed signal and refuse lossy replay).
 - Tighter macOS Seatbelt profile: no global `process-fork`, writes limited to `/dev/null`, explicit executable/input/supervisor allowlist.
 - 12 malformed-input parser tests and a seven-job CI matrix.
+- Unlimited local uploads with disk spooling, plus byte-range playback and a playback-clock-to-byte hex playhead.
+- Green-phosphor terminal UI with a command palette, console drawer, and reduced-motion-safe effects.
 
 ### Next
 
 | Priority | Work | Why |
 |---|---|---|
 | P0 | Validate the macOS profile on Apple Silicon; record a current run | The profile is unverified and `sandbox-exec` is deprecated |
-| P0 | Exercise Linux bubblewrap + FFmpeg integration in CI with retained logs | Six tests are skipped in this checkout |
 | P1 | Add Playwright E2E to CI with dependency checks | Browser workflow is only script-verified |
+| P1 | Retain decoder CI reports as downloadable artifacts | CI runs the Linux sandbox suite, but only logs are retained |
 | P1 | Implement true bounded `ddmin` over edit subsets | Current triage is single-edit-drop only |
 | P2 | Deeper MP3 frame and FLAC frame inspection | Parser coverage is structure-level |
 | P2 | cgroup/container resource enforcement | Sampled RSS/CPU is approximate |
@@ -1274,7 +1285,16 @@ HEXROT.EXE/
 <a id="changelog"></a>
 ## 15 · Changelog
 
-### Adversarial decoder experiments and batch honesty — 2026-12-06 (working tree)
+### README and verification refresh — 2026-12-08
+
+- Re-audited the documented counts against source: 26 strategies, 16 API routes, 3 decoder adapters, 7 CI jobs, 73 collected / 63 passed / 10 skipped.
+- Corrected the verification environment record (Python 3.11.2, Node 22.22.3), the stale `continue-on-error` description of the macOS CI job, and the claim that CI had never been observed. All seven PR #11 checks passed.
+- Replaced the former 32 MiB values in the replay example with `null`, matching the optional mutation output ceiling.
+- Updated the architecture diagram to 26 strategies, the hero and verification date stamps, and the CI status shown in the verification chart.
+- Regenerated all four screenshots from the current build and documented the safe disabled decoder path used for the capture.
+- Expanded the repository map and roadmap to cover the terminal interaction layer, uncapped uploads, playback, adversarial experiments, and the observed CI result.
+
+### Adversarial decoder experiments and batch honesty — 2026-12-08
 
 - Added ten decoder-facing mutation experiments: `fmt_codec_confusion`, `fmt_block_align_zero`, `fmt_short_declared`, `channel_count_zero`, `id3_frame_overflow`, `id3_unsync_flag`, `flac_streaminfo_extreme`, `flac_last_block_clear`, `aifc_compression_confusion`, and `mp3_frame_header_scrub`.
 - **Fixed a crash:** a batch containing only inapplicable strategies raised `UnboundLocalError` and returned HTTP `500`. It now returns `422` with the strategy and reason, and partial batches expose every skipped attempt in `manifest.skipped`.
@@ -1285,10 +1305,10 @@ HEXROT.EXE/
 - Updates the mutation UI with the new strategy labels and skip manifest, plus the README and verification diagrams.
 - Added gated decoder-level integration tests for all ten adversarial experiments across WAV, AIFC, FLAC, and MP3, including repeat-run reproducibility and the FLAC cleared-metadata-boundary case. The AIFC fixture uses a 22-byte `COMM` compression field; rewriting `NONE` to `sowt` changes the decoded PCM hash.
 - The mutation request cap now derives from `len(STRATEGIES)` instead of a separate constant.
-- Verified: **73 collected / 63 passed / 10 skipped**; `tsc --noEmit` clean; production bundle `864.48 kB` (`482.02 kB` gzip).
+- Verified: **73 collected / 63 passed / 10 skipped**; `tsc --noEmit` clean; production bundle `864.48 kB` (`482.02 kB` gzip). The PR #11 check suite passed all seven jobs, including the no-skip adversarial decoder gate.
 - Manual smoke test only (unsandboxed, synthetic inputs, FFmpeg `9.0.2`, not the app's gated execution path): `fmt_codec_confusion`, `fmt_short_declared`, and `channel_count_zero` were rejected with decoder-specific errors on WAV; `flac_last_block_clear` exited `0` but produced an **empty decoded-stream hash**, a silent-truncation observation. `flac_streaminfo_extreme` was rejected by the FLAC decoder. No signal termination was observed, and none of this establishes exploitability. An earlier constructed AIFC fixture had no decodable audio; a second AIFC built from the AIFF fixture with a 22-byte `COMM` field decoded, and rewriting `NONE` to `sowt` changed the decoded PCM hash unsandboxed.
 
-### Unlimited local uploads and synchronized playback — 2026-11-22 (working tree)
+### Unlimited local uploads and synchronized playback — 2026-11-22
 
 - Removed the 32 MiB upload ceiling; multipart uploads spool to disk, the backend copies them in bounded-memory chunks, and analysis uses read-only mappings.
 - Added a real-time audio player and signal envelope with seeking, playback-clock-to-byte mapping, live hex playhead highlighting, and byte-range media streaming.
@@ -1296,7 +1316,7 @@ HEXROT.EXE/
 - Updated the API, security guidance, and diagrams; added regression coverage for uploads above 32 MiB, range playback, and local-origin CORS.
 - Verified: **58 collected / 52 passed / 6 skipped**; frontend typecheck and production build pass.
 
-### Documentation revision — 2026-11-19 (working tree)
+### Documentation revision — 2026-11-19
 
 - Rebuilt this README with color-coded sections, a diagram suite, charts, an API reference, guardrail tables, and an explicit evidence-claim ladder.
 - Added `docs/diagrams/generate_diagrams.py` and six deterministic SVGs (hero, architecture, workflow, trust boundary, verification, guardrails).

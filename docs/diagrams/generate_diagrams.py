@@ -234,7 +234,7 @@ def hero():
 
     s.append(line(70, 400, 1330, 400, BORDER))
     s.append(txt(70, 426, "AUTHORIZED RESEARCH ONLY  ·  NOT AN EXPLOIT TOOL", size=8.5, fill=DIM, ls=1.6))
-    s.append(txt(1330, 426, "README / 2026-11", size=8.5, fill=DIM, anchor="end", ls=1.6))
+    s.append(txt(1330, 426, "README / 2026-12", size=8.5, fill=DIM, anchor="end", ls=1.6))
     return document(1400, 450, "".join(s), RED, "HEXROT.EXE — corrupt the format, expose the fault")
 
 
@@ -299,7 +299,7 @@ def architecture():
     s.append(card(496, 648, 418, 108, GREEN, "METADATA EXTRACTION",
                   "Raw INFO/AIFF/ID3 fields with byte offsets; Mutagen supplements tags, properties, artwork hashes.", kicker="facts + heuristics"))
     s.append(card(930, 648, 448, 108, PURPLE, "MUTATION ENGINE",
-                  "16 seeded strategies, exact edit offsets, before/after SHA-256, deduplication, replay manifest.", kicker="deterministic"))
+                  "26 seeded strategies, exact edit offsets, before/after SHA-256, deduplication, replay manifest.", kicker="deterministic"))
     s.append(card(62, 770, 418, 100, CYAN, "STORAGE",
                   "SQLite WAL index; UUID file names; dirs 0700, files 0600; default ~/.hexrot.", kicker="session-scoped"))
     s.append(card(496, 770, 418, 100, AMBER, "DIFFERENTIAL",
@@ -495,7 +495,7 @@ def verification():
     s = []
     s.append(txt(60, 42, "VERIFICATION MATRIX", size=14, fill=TEXT, weight=700, ls=1.8))
     s.append(txt(60, 62, "73 collected tests · 63 passed · 10 environment-gated skips · 7 CI jobs.", size=9.5, fill=DIM))
-    s.append(txt(1340, 50, "RUN 2026-12-06 / PYTHON 3.12.3", size=8, fill=DIM, anchor="end", ls=1.4))
+    s.append(txt(1340, 50, "RUN 2026-12-08 / PYTHON 3.11.2", size=8, fill=DIM, anchor="end", ls=1.4))
     s.append(line(60, 78, 1340, 78, BORDER))
 
     # donut
@@ -522,7 +522,7 @@ def verification():
         ("Unit · mutation", 24, 24, 0, PURPLE),
         ("Unit · supervisor", 3, 3, 0, GREEN),
         ("Unit · triage", 4, 4, 0, GREEN),
-        ("Integration · sandbox", 8, 0, 8, RED),
+        ("Integration · decoders", 8, 0, 8, RED),
         ("End-to-end · API", 19, 18, 1, AMBER),
     ]
     bx, by, bw = 590, 124, 700
@@ -546,7 +546,8 @@ def verification():
     s.append(line(60, 486, 1340, 486, BORDER))
     s.append(txt(60, 512, "CI MATRIX", size=9, fill=MUTED, weight=700, ls=1.1))
     s.append(txt(60, 527, "ubuntu-latest unless noted", size=7.6, fill=DIM))
-    jobs = [("python-backend", "bwrap + ffmpeg", GREEN), ("macos", "continue-on-error", AMBER),
+    s.append(txt(60, 542, "PR #11 · 7/7 PASSED", size=7.6, fill=GREEN, weight=600))
+    jobs = [("python-backend", "bwrap + ffmpeg", GREEN), ("macos", "passes; gated skips", AMBER),
             ("no-sandbox", "execution disabled", RED), ("react-frontend", "tsc + vite build", CYAN),
             ("mutation-repro", "dedup + replay", PURPLE), ("parser-malformed", "resilience", GREEN),
             ("api-contract", "endpoints", CYAN)]
