@@ -51,6 +51,22 @@ jobs:
         run: python -m pip install -e '.[test]'
       - name: Install decoder tools
         run: brew install ffmpeg libsndfile || true
+      - name: Report macOS sandbox status
+        run: |
+          uname -m
+          sw_vers
+          ls -l /usr/bin/sandbox-exec || true
+          sandbox-exec -p '(version 1)(allow default)' /usr/bin/true; echo "permissive self-test rc=$?"
+          python - <<'PY'
+          import json, sys
+          from backend.workers.isolation import isolation_status
+          from backend.decoders.adapters import inventory
+          print('interpreter', sys.executable, '| base_prefix', sys.base_prefix)
+          print(json.dumps(isolation_status(), indent=2))
+          print(json.dumps(inventory(), indent=2))
+          PY
+      - name: Require decoder execution on macOS
+        run: python -c "from backend.workers.isolation import isolation_status; s = isolation_status(); assert s['available'], s['reason']"
       - name: Create reproducible audio fixtures
         run: python scripts/generate_fixtures.py
       - name: Run Python unit tests

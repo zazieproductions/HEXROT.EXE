@@ -4,6 +4,7 @@ import os
 import platform
 import subprocess
 import sys
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,11 +23,44 @@ def linux_base() -> list[str]:
     return args
 
 
+def _macos_system_roots() -> list[str]:
+    """System paths a deny-by-default process needs to start and map libraries."""
+    return ['/usr', '/bin', '/sbin', '/System', '/Library', '/private/var/db/dyld', '/private/etc']
+
+
+def _macos_read_roots(interpreter: str, executable: str) -> list[str]:
+    """Read roots for the worker: system paths, plus the interpreter and decoder installs.
+
+    The interpreter is often a python.org framework or a CI tool cache outside /usr,
+    and Homebrew decoders load dylibs from their own prefix. Without these roots the
+    worker cannot start inside the sandbox.
+    """
+    roots = _macos_system_roots()
+    for base in (sys.base_prefix, sys.prefix):
+        roots.append(str(Path(base).resolve()))
+    resolved = str(Path(executable).resolve())
+    for prefix in ('/opt/homebrew', '/opt/local', '/usr/local'):
+        if resolved == prefix or resolved.startswith(prefix + '/'):
+            roots.append(prefix)
+    roots.append(str(Path(executable).parent))
+    unique = []
+    for root in roots:
+        if root not in unique:
+            unique.append(root)
+    return unique
+
+
+def _macos_write_roots() -> list[str]:
+    """The runner captures worker stdout/stderr in a file under the process temp dir."""
+    return [str(Path(tempfile.gettempdir()).resolve()), '/dev/null']
+
+
 def _macos_self_test_profile() -> str:
     """Minimal deny-by-default profile for the /usr/bin/true self-test only."""
+    reads = ''.join(f'(subpath "{root}")' for root in _macos_system_roots())
     return ('(version 1)(deny default)'
             '(allow process-exec (literal "/usr/bin/true"))'
-            '(allow file-read* (subpath "/usr") (subpath "/System"))'
+            f'(allow file-read* {reads})'
             '(allow sysctl-read)')
 
 
@@ -34,31 +68,38 @@ def _macos_worker_profile(interpreter: str, executable: str, input_file: Path, s
     """Deny-by-default Seatbelt profile for actual decoder execution.
 
     This profile is intentionally restrictive:
-    - No process-fork granted globally; only the interpreter and decoder are allowlisted for exec.
-    - File reads limited to system paths, /dev/null, the interpreter binary, decoder binary,
+    - Exec is allowlisted to the interpreter and the decoder only. Fork is granted so the
+      supervisor can spawn that one decoder; every other exec is still denied.
+    - File reads are limited to system paths, the interpreter and decoder installs, /dev/null,
       the input file, and the supervisor script.
-    - No network, no mach-bootstrap by default.
-    - No write access except /dev/null.
+    - No network and no mach-bootstrap by default.
+    - Writes are limited to /dev/null and the process temp dir, where the runner keeps the
+      worker's stdout/stderr capture file.
     - No access to user home, ~/.ssh, browser data, or arbitrary paths.
 
-    NOTE: sandbox-exec is deprecated by Apple. This profile has not been independently
-    validated on current Apple Silicon macOS. The self-test alone does not establish
+    NOTE: sandbox-exec is deprecated by Apple. The self-test alone does not establish
     robust isolation. Decoder execution remains gated by self-test success.
     """
     def quote(value: str) -> str: return '"' + value.replace('\\','\\\\').replace('"','\\"') + '"'
+    reads = ''.join(f'(subpath {quote(root)})' for root in _macos_read_roots(interpreter, executable))
+    writes = ''.join(f'(subpath {quote(root)})' for root in _macos_write_roots())
+    input_paths = ''.join(f'(literal {quote(path)})' for path in (str(input_file), str(Path(input_file).resolve())))
     return ('(version 1)(deny default)'
             '(allow process-exec'
             ' (literal ' + quote(interpreter) + ')'
             ' (literal ' + quote(executable) + '))'
+            '(allow process-fork)'
             '(allow sysctl-read)'
             '(allow file-read*'
-            ' (subpath "/usr") (subpath "/System")'
+            f' {reads}'
             ' (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom")'
             ' (literal ' + quote(interpreter) + ')'
             ' (literal ' + quote(executable) + ')'
-            ' (literal ' + quote(str(input_file)) + ')'
+            f' {input_paths}'
             ' (literal ' + quote(str(supervisor)) + '))'
-            '(allow file-write* (literal "/dev/null"))')
+            '(allow file-write*'
+            ' (literal "/dev/null")'
+            f' {writes})')
 
 
 @lru_cache(maxsize=1)

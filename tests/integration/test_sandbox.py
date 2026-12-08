@@ -1,6 +1,7 @@
 import json
 import socket
 import subprocess
+import sys
 from pathlib import Path
 import pytest
 from backend.workers.isolation import isolated_command, isolation_status
@@ -24,7 +25,7 @@ def test_decoder_real_results_and_output_hash():
 
 
 def test_supervisor_distinguishes_signal_and_exit_code():
-    if not Path('/bin/bash').exists(): pytest.skip('Linux diagnostic')
+    if not Path('/bin/bash').exists(): pytest.skip('/bin/bash is unavailable')
     for command, expected in [(['/bin/bash','-c','kill -SEGV $$'],-11),(['/bin/bash','-c','exit 139'],139)]:
         actual,_=isolated_command(FIX.resolve(),command)
         result=subprocess.run(actual,capture_output=True,text=True,timeout=5)
@@ -32,7 +33,8 @@ def test_supervisor_distinguishes_signal_and_exit_code():
 
 
 def test_no_host_home_or_host_loopback_access(tmp_path):
-    if not Path('/usr/bin/python3').exists(): pytest.skip('Linux diagnostic')
+    # The probe execs /usr/bin/python3, which only the Linux sandbox mounts.
+    if sys.platform != 'linux' or not Path('/usr/bin/python3').exists(): pytest.skip('Linux diagnostic: needs /usr/bin/python3 inside the sandbox')
     secret=tmp_path/'private.txt';secret.write_text('private')
     listener=socket.socket(); listener.bind(('127.0.0.1',0));listener.listen()
     try:
