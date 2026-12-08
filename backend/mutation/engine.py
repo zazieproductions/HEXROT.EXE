@@ -14,7 +14,10 @@ from backend.config import MAX_METADATA_VALUE
 STRATEGIES = ['header_boundary','chunk_length','truncation','duplicate_metadata','metadata_value',
               'invalid_encoding','signature','trailing','chunk_order','seeded_bytes',
               'boundary_min','boundary_max','boundary_off_by_one','zero_length_field',
-              'max_syncsafe','negative_duration']
+              'max_syncsafe','negative_duration',
+              'fmt_codec_confusion','fmt_block_align_zero','fmt_short_declared','channel_count_zero',
+              'id3_frame_overflow','id3_unsync_flag','flac_streaminfo_extreme','flac_last_block_clear',
+              'aifc_compression_confusion','mp3_frame_header_scrub']
 DEFAULT_STRATEGIES = ['header_boundary','chunk_length','truncation','signature','trailing']
 
 # Additional boundary-value strategies introduced in v0.2.0
@@ -124,14 +127,13 @@ def generate(original: bytes, analysis: dict, strategy: str, seed: int, index: i
             else:
                 raise MutationError('No chunk with non-zero size available for boundary_min')
         elif fmt == 'FLAC' and len(original) >= 8:
-            # Filter first: a non-empty chunk list can still contain only zero-length
-            # blocks, and rng.choice([]) would raise IndexError instead of MutationError.
+            # Filter by actual size: a non-empty chunk list can still contain only
+            # zero-length blocks, and rng.choice([]) would raise IndexError.
             choices = [c for c in chunks if c['actual_size'] > 0]
-            if choices:
-                c = rng.choice(choices)
-                ed.replace(c['offset']+1, 3, b'\x00\x00\x00', f'Set {c["name"]} block size to zero')
-            else:
+            if not choices:
                 raise MutationError('No metadata block with non-zero size available for boundary_min')
+            c = rng.choice(choices)
+            ed.replace(c['offset']+1, 3, b'\x00\x00\x00', f'Set {c["name"]} block size to zero')
         else:
             raise MutationError('Format not supported for boundary_min')
     elif strategy == 'boundary_max':
@@ -197,6 +199,109 @@ def generate(original: bytes, analysis: dict, strategy: str, seed: int, index: i
                 raise MutationError('COMM chunk too small for negative_duration')
         else:
             raise MutationError('Format not supported for negative_duration')
+    elif strategy == 'fmt_codec_confusion':
+        # Keep the PCM payload but claim a different codec family. Targets decoder
+        # dispatch, sample interpretation, and compressed-payload framing.
+        fmt_chunk = next((c for c in chunks if c['name'] == 'fmt ' and c['actual_size'] >= 2), None)
+        if fmt != 'WAV' or not fmt_chunk:
+            raise MutationError('A WAVE fmt chunk is required for fmt_codec_confusion')
+        body = fmt_chunk['offset'] + 8
+        current = int.from_bytes(original[body:body+2], 'little')
+        tag = rng.choice([candidate for candidate in (3, 6, 7, 0x11, 0x55) if candidate != current])
+        ed.replace(body, 2, tag.to_bytes(2, 'little'),
+                   f'Rewrite WAVE format tag 0x{current:04X} -> 0x{tag:04X} without changing the audio payload')
+    elif strategy == 'fmt_block_align_zero':
+        # nBlockAlign participates in frame-size division in several decoders.
+        fmt_chunk = next((c for c in chunks if c['name'] == 'fmt ' and c['actual_size'] >= 14), None)
+        if fmt != 'WAV' or not fmt_chunk:
+            raise MutationError('A WAVE fmt chunk with block alignment is required')
+        body = fmt_chunk['offset'] + 8
+        if int.from_bytes(original[body+12:body+14], 'little') == 0:
+            raise MutationError('The WAVE block alignment is already zero')
+        ed.replace(body+12, 2, b'\x00\x00', 'Set WAVE nBlockAlign to zero to exercise decoder block math')
+    elif strategy == 'fmt_short_declared':
+        # Declare less than the 16 bytes PCM needs while leaving the fields intact.
+        # This forces short-read handling and shifts the next chunk boundary.
+        fmt_chunk = next((c for c in chunks if c['name'] == 'fmt ' and c['actual_size'] >= 16
+                          and c['declared_size'] >= 16), None)
+        if fmt != 'WAV' or not fmt_chunk:
+            raise MutationError('A complete WAVE fmt chunk is required for fmt_short_declared')
+        ed.replace(fmt_chunk['offset']+4, 4, (12).to_bytes(4, 'little'),
+                   'Declare a 12-byte fmt chunk while 16 bytes of PCM fields remain')
+    elif strategy == 'channel_count_zero':
+        # A zero channel count can drive division-by-zero or an empty channel map.
+        if fmt == 'WAV':
+            target = next((c for c in chunks if c['name'] == 'fmt ' and c['actual_size'] >= 4), None)
+            endian = 'little'
+            channels_offset = target['offset'] + 8 + 2 if target else 0
+        elif fmt in ('AIFF', 'AIFC'):
+            target = next((c for c in chunks if c['name'] == 'COMM' and c['actual_size'] >= 2), None)
+            endian = 'big'
+            channels_offset = target['offset'] + 8 if target else 0
+        else:
+            target = None
+            channels_offset = 0
+        if not target:
+            raise MutationError('A channel-count field is required for channel_count_zero')
+        if int.from_bytes(original[channels_offset:channels_offset+2], endian) == 0:
+            raise MutationError('The channel count is already zero')
+        ed.replace(channels_offset, 2, b'\x00\x00', f'Set {fmt} channel count to zero')
+    elif strategy == 'id3_frame_overflow':
+        # A frame that declares more bytes than its tag contains exercises frame
+        # bounds arithmetic and allocation before the tag-size check is applied.
+        frame = next((c for c in chunks if c['kind'] == 'metadata' and len(c['name']) == 4
+                      and c['name'][0] in 'TW' and c['name'].isalnum() and c['actual_size'] > 0), None)
+        if fmt != 'MP3' or not frame or frame['offset'] + 10 > len(original):
+            raise MutationError('An ID3v2 text frame is required for id3_frame_overflow')
+        oversized = b'\x7f\x7f\x7f\x7f' if original[3] == 4 else b'\x7f\xff\xff\xff'
+        ed.replace(frame['offset']+4, 4, oversized,
+                   f'Declare ID3 frame {frame["name"]} size beyond its containing tag')
+    elif strategy == 'id3_unsync_flag':
+        # Toggle the header unsynchronisation bit without re-encoding frame data.
+        if fmt != 'MP3' or not original.startswith(b'ID3') or len(original) < 6:
+            raise MutationError('An ID3v2 header is required for id3_unsync_flag')
+        flags = original[5]
+        updated = flags ^ 0x80
+        ed.replace(5, 1, bytes([updated]),
+                   f'{"Set" if updated & 0x80 else "Clear"} the ID3v2 unsynchronisation flag without re-encoding frames')
+    elif strategy == 'flac_streaminfo_extreme':
+        # Maximal rate/channels/bits/samples amplifies duration and buffer arithmetic.
+        block = next((c for c in chunks if c['name'] == 'STREAMINFO' and c['actual_size'] >= 34), None)
+        if fmt != 'FLAC' or not block:
+            raise MutationError('A complete FLAC STREAMINFO block is required')
+        ed.replace(block['offset']+14, 8, b'\xff' * 8,
+                   'Set FLAC sample rate, channels, bit depth and total samples to maxima')
+    elif strategy == 'flac_last_block_clear':
+        # Clear the terminating metadata flag so audio-frame bytes are parsed as blocks.
+        block = next((c for c in chunks if c['kind'] == 'metadata' and c['offset'] < len(original)
+                      and original[c['offset']] & 0x80), None)
+        if fmt != 'FLAC' or not block:
+            raise MutationError('A FLAC last-metadata-block header is required')
+        ed.replace(block['offset'], 1, bytes([original[block['offset']] & 0x7f]),
+                   'Clear the last-metadata-block flag so audio frames are parsed as metadata')
+    elif strategy == 'aifc_compression_confusion':
+        # AIFC stores a compression 4CC that is independent of the sample payload.
+        comm = next((c for c in chunks if c['name'] == 'COMM' and c['actual_size'] >= 22), None)
+        if fmt != 'AIFC' or not comm:
+            raise MutationError('An AIFC COMM compression field is required')
+        offset = comm['offset'] + 8 + 18
+        current = original[offset:offset+4]
+        compression = rng.choice([x for x in (b'sowt', b'fl32', b'fl64', b'ima4', b'NONE') if x != current])
+        ed.replace(offset, 4, compression,
+                   f'Rewrite AIFC compression {current.decode("ascii", "replace")} -> {compression.decode()}')
+    elif strategy == 'mp3_frame_header_scrub':
+        # Corrupt bitrate/sample-rate bits in the first MPEG frame header.
+        if fmt != 'MP3':
+            raise MutationError('MPEG audio framing is required for mp3_frame_header_scrub')
+        audio = next((c for c in chunks if c['name'] == 'MPEG FRAMES'), None)
+        start = (audio.get('audio_offset') or audio['offset']) if audio else 0
+        stop = min(len(original) - 3, start + 4096)
+        index = next((i for i in range(start, max(start, stop))
+                      if original[i] == 0xff and original[i+1] & 0xe0 == 0xe0), None)
+        if index is None:
+            raise MutationError('No MPEG frame sync found in the first 4 KiB of audio')
+        ed.replace(index+2, 1, bytes([original[index+2] ^ 0xff]),
+                   f'Corrupt MPEG frame header at 0x{index:X} (bitrate/sample-rate bits)')
     result = bytes(ed.data)
     if result == original: raise MutationError('The requested strategy made no byte changes to this input')
     history = {
@@ -218,35 +323,40 @@ def generate(original: bytes, analysis: dict, strategy: str, seed: int, index: i
     return result, history
 
 
-def generate_batch(original: bytes, analysis: dict, count: int, seed: int,
-                   strategies: list[str], limit: int | None = None,
-                   region: str = 'any', metadata_size: int = 8192,
-                   deduplicate: bool = True) -> list[tuple[bytes, dict]]:
-    """Generate up to `count` mutations, cycling through strategies.
+def generate_batch_report(original: bytes, analysis: dict, count: int, seed: int,
+                          strategies: list[str], limit: int | None = None,
+                          region: str = 'any', metadata_size: int = 8192,
+                          deduplicate: bool = True) -> tuple[list[tuple[bytes, dict]], list[dict]]:
+    """Generate up to `count` mutations and report every skipped attempt.
 
-    When deduplicate=True, mutations that produce an output hash identical to a
-    previous result (or identical to the original) are skipped and not counted.
-    The function always attempts exactly `count` generation calls, but may return
-    fewer results if deduplication eliminates duplicates.
+    Applicability failures are not silent: each one is returned with its index,
+    strategy, and reason so the API can surface them in the batch manifest. The
+    function always attempts exactly `count` generation calls; deduplication and
+    unsupported combinations can reduce the returned set.
     """
     seen_hashes: set[str] = {hashlib.sha256(original).hexdigest()}
     outputs: list[tuple[bytes, dict]] = []
-    skipped: list[str] = []
+    skipped: list[dict] = []
     for i in range(count):
         strategy = strategies[i % len(strategies)]
         try:
             data, history = generate(original, analysis, strategy, seed, i, limit, region, metadata_size)
         except MutationError as exc:
-            skipped.append(f'{strategy}: {exc}')
+            skipped.append({'index': i, 'strategy': strategy, 'reason': str(exc)})
             continue
         output_hash = history['sha256']
         if deduplicate and output_hash in seen_hashes:
             continue
         seen_hashes.add(output_hash)
         outputs.append((data, history))
-    if not outputs:
-        # Individual inapplicable strategies may be skipped, but an entirely empty
-        # batch must not look like success: the API documents a 422, not an empty 200.
-        detail = '; '.join(dict.fromkeys(skipped)) or 'every candidate duplicated an earlier output'
-        raise MutationError(f'No mutation could be generated for this input ({detail})')
+    return outputs, skipped
+
+
+def generate_batch(original: bytes, analysis: dict, count: int, seed: int,
+                   strategies: list[str], limit: int | None = None,
+                   region: str = 'any', metadata_size: int = 8192,
+                   deduplicate: bool = True) -> list[tuple[bytes, dict]]:
+    """Backward-compatible list-only wrapper around `generate_batch_report`."""
+    outputs, _ = generate_batch_report(original, analysis, count, seed, strategies, limit,
+                                       region, metadata_size, deduplicate)
     return outputs

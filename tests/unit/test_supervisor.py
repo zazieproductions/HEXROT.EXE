@@ -1,6 +1,7 @@
 """Test the real local supervisor with harmless interpreter commands."""
 import json
 import math
+import resource
 import subprocess
 import sys
 from pathlib import Path
@@ -37,6 +38,11 @@ def test_supervisor_enforces_child_resource_limits():
     result = invoke(command)
     assert result.returncode == 0, result.stderr
     inner = json.loads(json.loads(result.stdout)['stdout'])
-    assert inner['as'] == 512 * 1024 * 1024
+    if sys.platform == 'darwin':
+        # Darwin rejects RLIMIT_AS, so the supervisor must leave the inherited
+        # limit alone and rely on the runner's sampled RSS ceiling.
+        assert inner['as'] == resource.RLIM_INFINITY
+    else:
+        assert inner['as'] == 512 * 1024 * 1024
     assert inner['core'] == 0
     assert inner['files'] == 64

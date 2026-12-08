@@ -11,7 +11,7 @@ A local-first audio-format research workstation for real bytes, deterministic va
 
 <div align="center">
   <a href="#quickstart"><img alt="version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-FF6B6B?style=flat-square&amp;labelColor=101713"/></a>
-  <a href="#verification"><img alt="64 passed, 8 skipped" src="https://img.shields.io/badge/tests-64%20passed%20%2F%208%20skipped-6EE7A8?style=flat-square&amp;labelColor=101713"/></a>
+  <a href="#verification"><img alt="76 passed, 12 skipped" src="https://img.shields.io/badge/tests-76%20passed%20%2F%2012%20skipped-6EE7A8?style=flat-square&amp;labelColor=101713"/></a>
   <a href="#quickstart"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-5AC8F5?style=flat-square&amp;labelColor=101713"/></a>
   <a href="#quickstart"><img alt="Node 20.19+ or 22.12+" src="https://img.shields.io/badge/node-20.19%2B%20%7C%2022.12%2B-5AC8F5?style=flat-square&amp;labelColor=101713"/></a>
   <a href="#decoders--isolation"><img alt="Linux + macOS" src="https://img.shields.io/badge/platform-Linux%20%2B%20macOS-B99CFF?style=flat-square&amp;labelColor=101713"/></a>
@@ -24,23 +24,23 @@ A local-first audio-format research workstation for real bytes, deterministic va
 > It reads actual files, records their binary structure and metadata, generates deterministic malformed variants, and compares real decoder process outcomes. A rejection, discrepancy, or crash is an **observation**, not proof of a vulnerability, memory corruption, code execution, or exploitability.
 
 > [!WARNING]
-> This checkout was verified on Linux x86_64 **without** `bubblewrap`, `ffmpeg`, or `sndfile-info`, so decoder execution and four sandbox integration tests were skipped. The macOS `sandbox-exec` profile is implemented but **unverified on Apple Silicon**; `sandbox-exec` is deprecated by Apple. Use a disposable Linux VM for genuinely high-risk files.
+> This checkout was verified on Linux x86_64 **without** `bubblewrap`, `ffmpeg`, or `sndfile-info`, so decoder execution and eight sandbox integration tests were skipped. The macOS `sandbox-exec` profile is implemented but **unverified on Apple Silicon**; `sandbox-exec` is deprecated by Apple. Use a disposable Linux VM for genuinely high-risk files.
 
 ---
 
 ## At a glance
 
-| `0.2.0` | `72` | `64 / 8` | `16` | `3` | `16` | `7` |
+| `0.2.0` | `88` | `76 / 12` | `26` | `3` | `16` | `7` |
 |:--:|:--:|:--:|:--:|:--:|:--:|:--:|
 | release | tests collected | passed / env-skipped | mutation strategies | decoder adapters | API endpoints | CI jobs configured |
 
 | Plane | State in this checkout | What that means |
 |---|---|---|
-| <span style="color:#2fe58f">●</span> Backend core | **Verified** | `64 passed, 8 skipped`; parsers, large streamed uploads, range playback, mutation, API, storage, and reports exercised |
-| <span style="color:#2fe58f">●</span> Frontend | **Verified** | `tsc --noEmit` clean; Vite production build `858.87 kB` (`480.45 kB` gzip) |
+| <span style="color:#2fe58f">●</span> Backend core | **Verified** | `76 passed, 12 skipped`; parsers, large streamed uploads, range playback, 26 mutation strategies, full-list batch submission, batch skip reporting, API, storage, and reports exercised |
+| <span style="color:#2fe58f">●</span> Frontend | **Verified** | `tsc --noEmit` clean; Vite production build `864.48 kB` (`482.02 kB` gzip) |
 | <span style="color:#5fe6ff">●</span> Browser-only preview | **Implemented; not E2E-tested here** | In-browser parsing and real-time audio playback; no persistence, no mutation files, no decoder jobs |
 | <span style="color:#ffb454">●</span> Decoder execution | **Gated, not exercised here** | Requires a passing sandbox self-test plus an allowlisted decoder; both absent in this container |
-| <span style="color:#ffb454">●</span> Linux integration | **Code-complete, not run here** | Four sandbox tests skipped because `bubblewrap` is unavailable |
+| <span style="color:#ffb454">●</span> Linux integration | **Code-complete, not run here** | Eight sandbox tests skipped because `bubblewrap` is unavailable |
 | <span style="color:#ff5468">●</span> macOS / ARM64 | **Unverified** | Deny-by-default Seatbelt profile exists; no Mac was used in this revision |
 | <span style="color:#ffb454">●</span> CI matrix | **Configured, not observed here** | Workflow defines seven jobs; no CI run is claimed by this document |
 
@@ -506,6 +506,18 @@ flowchart LR
 | `zero_length_field` | WAV `fmt` / MP3 ID3 | `fmt` chunk size or ID3 tag size → `0` | Zero-length declared field |
 | `max_syncsafe` | MP3 with ID3v2 | Tag size → `0x0FFFFFFF` | Max valid syncsafe integer |
 | `negative_duration` | WAV `fmt` / AIFF `COMM` | Sample rate or frame count → `0` | Impossible/undefined duration |
+| `fmt_codec_confusion` | WAV `fmt` | `wFormatTag` → IEEE float / A-law / µ-law / IMA ADPCM / MP3 | Codec dispatch vs unchanged payload |
+| `fmt_block_align_zero` | WAV `fmt` | `nBlockAlign` → `0` | Decoder block-size division |
+| `fmt_short_declared` | WAV `fmt` | Declared `fmt` size → `12` while 16 fields remain | Short-read and next-chunk boundary |
+| `channel_count_zero` | WAV `fmt` / AIFF `COMM` | Channel count → `0` | Empty channel map / division |
+| `id3_frame_overflow` | MP3 ID3v2 | Frame size → beyond its containing tag | Frame bounds arithmetic |
+| `id3_unsync_flag` | MP3 ID3v2 | Toggle unsynchronisation flag without re-encoding | Unsync decode path |
+| `flac_streaminfo_extreme` | FLAC `STREAMINFO` | Rate, channels, bits, samples → maxima | Duration and buffer arithmetic |
+| `flac_last_block_clear` | FLAC metadata | Clear last-metadata-block flag | Metadata/audio frame boundary |
+| `aifc_compression_confusion` | AIFC `COMM` | Compression 4CC → `sowt` / `fl32` / `fl64` / `ima4` / `NONE` | Codec dispatch vs unchanged payload |
+| `mp3_frame_header_scrub` | MP3 audio frames | Corrupt bitrate/sample-rate header bits | Frame header validation and resync |
+
+> The ten decoder-facing experiments change only bounded header or metadata fields; they do not append payloads. Each requires the corresponding container structure and is deterministic from the same `(seed, index, strategy)` inputs. An inapplicable combination is reported, not silently dropped.
 
 Default cycle: `header_boundary → chunk_length → truncation → signature → trailing`.
 
@@ -567,7 +579,7 @@ Every history record contains:
 | Size limit | `max_file_size` is optional; `null` leaves generated variants uncapped |
 | Metadata limit | `metadata_size` is `0…65,536` bytes |
 | Region filter | Only `seeded_bytes` uses a named chunk/region |
-| Failure mode | Unsupported format/strategy returns `MutationError`; API returns `422` |
+| Failure mode | Every inapplicable attempt is returned in `manifest.skipped` with its index, strategy, and reason. A batch that generates nothing returns HTTP `422` with the reasons instead of an empty success. |
 
 ### Manifest returned by the API
 
@@ -583,14 +595,17 @@ Every history record contains:
   "metadata_size": 8192,
   "region": "any",
   "original_sha256": "…",
-  "output_hashes": ["…", "…", "…", "…", "…"]
+  "output_hashes": ["…", "…", "…", "…", "…"],
+  "skipped": [
+    {"index": 0, "strategy": "invalid_encoding", "reason": "An ID3v2 text frame is required"}
+  ]
 }
 ```
 
 ### Intentional limits
 
 - The edit preview is **128 bytes**; large edits are represented by full output bytes plus before/after SHA-256. Triage refuses lossy replay when any preview was truncated.
-- Four strategies require a RIFF `LIST/INFO`; one requires an ID3v2 text frame. Unsupported input returns an error instead of a misleading success.
+- Two strategies require a RIFF `LIST/INFO`; one requires an ID3v2 text frame. The decoder-facing experiments require their respective WAV, AIFC, FLAC, or ID3v2 structures. Inapplicable attempts are reported in `manifest.skipped`; a batch that produces nothing returns `422`.
 - The engine performs **no** structure-aware repair: malformed is the point.
 - Mutation does not imply a decoder will crash. Most malformed inputs are rejected cleanly.
 
@@ -654,7 +669,7 @@ flowchart TD
 | Control | Enforced value | Kind |
 |---|---|---|
 | Wall-clock timeout | `0.25–30 s` (default `5 s`) | Sampled loop + `SIGKILL` process group |
-| Address space | `128–2048 MB` (default `512 MB`) | `RLIMIT_AS` |
+| Address space | `128–2048 MB` (default `1024 MB`) | `RLIMIT_AS` (Linux); sampled tree RSS on macOS |
 | CPU seconds | `ceil(timeout) + 1` | `RLIMIT_CPU` |
 | File size | `1 MiB` | `RLIMIT_FSIZE` |
 | Open files | `64` | `RLIMIT_NOFILE` |
@@ -665,7 +680,7 @@ flowchart TD
 | Output | `64 KiB` stdout + `64 KiB` stderr | Supervisor buffers |
 | Concurrency | `1` job | `JobManager` lock |
 
-Limits are applied by the **in-sandbox supervisor before exec**, not through Python `preexec_fn` in API worker threads (which can deadlock with threads). Sampling is monitoring, not enforcement: `RLIMIT_*` values are hard per process, while aggregate RSS/CPU tree checks can miss peaks between polls.
+Limits are applied by the **in-sandbox supervisor before exec**, not through Python `preexec_fn` in API worker threads (which can deadlock with threads). Sampling is monitoring, not enforcement: `RLIMIT_*` values are hard per process, while aggregate RSS/CPU tree checks can miss peaks between polls. Darwin aliases `RLIMIT_AS` to the unimplemented `RLIMIT_RSS` and rejects the call, so on macOS the sampled process-tree RSS ceiling is the only memory bound.
 
 ### Why signal status matters
 
@@ -842,7 +857,7 @@ Base URL: `http://127.0.0.1:8000/api`. All responses are JSON unless a file/repo
 | 7 | `GET` | `/sessions/{sid}/files/{fid}/compare` | Offset-aligned original vs variant | `offset`, `length` | `404` |
 | 8 | `GET` | `/sessions/{sid}/files/{fid}/download` | Download a file | — | `404` |
 | 9 | `GET` | `/sessions/{sid}/files/{fid}/media` | Stream audio with byte-range seeking | Optional `Range: bytes=…` | `404`, `416` |
-| 10 | `POST` | `/sessions/{sid}/mutations` | Generate seeded variants | `count`, `seed`, `strategies`, optional output ceiling | `422` unknown strategy/size |
+| 10 | `POST` | `/sessions/{sid}/mutations` | Generate seeded variants; inapplicable attempts are listed in the manifest | `count`, `seed`, `strategies`, optional output ceiling | `422` unknown strategy, output limit, or no generatable variant |
 | 11 | `POST` | `/sessions/{sid}/jobs` | Start one decoder job | `file_ids`, `decoders`, `timeout_seconds`, `memory_mb`, `repeats` | `409`, `422`, `503` |
 | 12 | `GET` | `/jobs/{job_id}` | Job status + active worker PID | — | `404` |
 | 13 | `POST` | `/jobs/{job_id}/cancel` | Cancel the active job | — | `404`, `409` |
@@ -859,11 +874,13 @@ Base URL: `http://127.0.0.1:8000/api`. All responses are JSON unless a file/repo
 |---|---|---|
 | `count` | `5` | `1–50` |
 | `seed` | `42` | `0–2³²−1` |
-| `strategies` | 5-strategy default cycle | `1–16` names, all in `STRATEGIES` |
+| `strategies` | 5-strategy default cycle | `1–26` names (derived from `STRATEGIES`), all in `STRATEGIES` |
 | `max_file_size` | `null` | `null` for no ceiling, or an integer ≥ 1 byte |
 | `metadata_size` | `8192` | `0–65,536` |
 | `region` | `any` | string ≤ 100 chars; used by `seeded_bytes` |
 | `deduplicate` | `true` | boolean |
+
+The list cap is `len(STRATEGIES)`, so it always matches `GET /api/health` → `limits.strategies` and the full advertised list can be submitted in one batch. Set `count` to at least the list length to attempt every strategy.
 
 </details>
 
@@ -875,7 +892,7 @@ Base URL: `http://127.0.0.1:8000/api`. All responses are JSON unless a file/repo
 | `file_ids` | all session files | ≤ 51 IDs, de-duplicated |
 | `decoders` | `["ffmpeg","ffprobe"]` | `1–3` installed allowlisted IDs |
 | `timeout_seconds` | `5` | `0.25–30` |
-| `memory_mb` | `512` | `128–2048` |
+| `memory_mb` | `1024` | `128–2048` |
 | `repeats` | `1` | `1–5` |
 | Job size | — | `files × decoders × repeats ≤ 300` |
 
@@ -903,7 +920,7 @@ curl -s -X POST "http://127.0.0.1:8000/api/sessions/<SID>/mutations" \
 # Run installed decoders (requires a passing sandbox self-test)
 curl -s -X POST "http://127.0.0.1:8000/api/sessions/<SID>/jobs" \
   -H 'Content-Type: application/json' \
-  -d '{"decoders":["ffmpeg"],"timeout_seconds":5,"memory_mb":512,"repeats":1}' \
+  -d '{"decoders":["ffmpeg"],"timeout_seconds":5,"memory_mb":1024,"repeats":1}' \
   | python -m json.tool
 
 # Export evidence
@@ -973,7 +990,7 @@ A malicious media file can therefore attempt to exploit the parser or a dependen
 | File descriptors | `64` | `RLIMIT_NOFILE` |
 | Core dumps | `0` | `RLIMIT_CORE` |
 | Execution timeout | `30 s` max | API bound + supervisor clock |
-| Sandbox memory | `2,048 MB` max | API bound + `RLIMIT_AS` |
+| Sandbox memory | `2,048 MB` max | API bound + `RLIMIT_AS` (Linux) / sampled RSS (macOS) |
 | Executions per job | `300` | API precondition |
 | Concurrent jobs | `1` | `JobManager` lock |
 | Sessions listed | `100` | SQL `LIMIT` |
@@ -1000,22 +1017,22 @@ Report suspected issues privately via the repository's security advisory mechani
 ## 11 · Verification & CI
 
 <div align="center">
-  <img src="docs/diagrams/verification.svg" alt="Verification matrix: 58 collected, 52 passed, 6 skipped, and seven CI jobs" width="100%"/>
+  <img src="docs/diagrams/verification.svg" alt="Verification matrix: 88 collected, 76 passed, 12 skipped, and seven CI jobs" width="100%"/>
 </div>
 
-### Local run — 2026-11-22
+### Local run — 2026-12-08
 
 | Property | Value |
 |---|---|
 | Platform | Linux x86_64 (container) |
-| Python | `3.11.2` (project supports `≥3.11`) |
-| Node / npm | `22.22.3` / `10.9.8` |
+| Python | `3.12.3` (project supports `≥3.11`) |
+| Node / npm | `24.22.1` / `11.19.1` |
 | Sandbox | unavailable (`bubblewrap` not installed) |
 | Decoders | unavailable (`ffmpeg`, `sndfile-info` not installed) |
 
 ```console
 $ python -m pytest -q
-52 passed, 6 skipped, 1 warning
+76 passed, 12 skipped, 1 warning
 ```
 
 ```console
@@ -1026,23 +1043,23 @@ $ npm run typecheck
 $ npm run build
 vite v7.3.7 building client environment for production...
 ✓ 2149 modules transformed.
-dist/index.html  858.87 kB │ gzip: 480.45 kB
-✓ built in 7.00s
+dist/index.html  864.48 kB │ gzip: 482.02 kB
+✓ built in 2.60s
 ```
 
 ### Test tiers
 
 | Tier | Collected | Passed | Skipped | Covers |
 |---|---:|---:|---:|---|
-| `tests/unit` — parsers | 15 | 14 | 1 | Real fixture structure/hash, malformed inputs, FLAC/MP3 metadata (ffmpeg-gated) |
-| `tests/unit` — mutation | 17 | 17 | 0 | Determinism, exact offsets, all strategies, dedup, replay inputs, original preservation |
+| `tests/unit` — parsers/adapters | 25 | 24 | 1 | Real fixture structure/hash, malformed inputs, FLAC/MP3 metadata (ffmpeg-gated), FFmpeg damage messages and warning log level |
+| `tests/unit` — mutation | 24 | 24 | 0 | Determinism, exact offsets, 26 strategies including ten adversarial experiments, dedup, skip reporting, replay inputs, original preservation |
 | `tests/unit` — supervisor | 3 | 3 | 0 | Real child execution, exit status, inherited rlimits |
-| `tests/unit` — triage | 4 | 4 | 0 | Observed-signal comparison, critical-edit direction, lossy-preview guard, edit cap |
-| `tests/integration` — sandbox | 4 | 0 | 4 | Decoder output hash, signal vs exit, host home/loopback denial, sndfile zero-exit |
-| `tests/end_to_end` — API | 15 | 14 | 1 | Full workflow, >32 MiB streaming upload, range playback, path safety, origin policy, manifests, dedup, reports, cancel |
-| **Total** | **58** | **52** | **6** | |
+| `tests/unit` — triage | 5 | 5 | 0 | Observed-signal comparison, critical-edit direction, lossy-preview guard, edit cap, variable-length drop shift |
+| `tests/integration` — decoders | 10 | 0 | 10 | Decoder output hash, signal vs exit, host home/loopback denial, sndfile zero-exit, adversarial WAV/AIFC/FLAC/MP3 outcomes, corrupt-MP3 acceptance |
+| `tests/end_to_end` — API | 21 | 20 | 1 | Full workflow, >32 MiB streaming upload, range playback, path safety, origin policy, manifests, full strategy-list batch, skip/422 contract, reports, cancel |
+| **Total** | **88** | **76** | **12** | |
 
-### The six skips
+### The twelve skips
 
 | Test | Requires | Why it is skipped here |
 |---|---|---|
@@ -1052,6 +1069,12 @@ dist/index.html  858.87 kB │ gzip: 480.45 kB
 | `test_no_host_home_or_host_loopback_access` | `bubblewrap` | Sandbox unavailable |
 | `test_sndfile_info_zero_exit_can_still_mean_rejection` | `sndfile-info` | Tool not installed |
 | `test_cancel_stops_actual_decoder_worker` | `bubblewrap` + `ffmpeg` | No sandbox, no decoder |
+| `test_wav_decoder_facing_mutations_are_deterministic` | `bubblewrap` + `ffmpeg` | New decoder-level experiments are gated |
+| `test_flac_metadata_boundary_changes_the_decoded_outcome` | `bubblewrap` + `ffmpeg` | New decoder-level experiments are gated |
+| `test_mp3_tag_and_frame_mutations_execute_deterministically` | `bubblewrap` + `ffmpeg` | New decoder-level experiments are gated |
+| `test_aifc_compression_confusion_changes_the_decoded_outcome` | `bubblewrap` + `ffmpeg` | New decoder-level experiments are gated |
+| `test_real_corrupt_mp3_is_not_accepted` | `ffmpeg` | Decoder not installed |
+| `test_real_clean_wav_is_accepted` | `ffmpeg` | Decoder not installed |
 
 > **Skips are not passes.** They are environment-gated by design and must be re-run on a machine with the required tools before claiming decoder or isolation verification.
 
@@ -1059,8 +1082,8 @@ dist/index.html  858.87 kB │ gzip: 480.45 kB
 
 | Job | Runner | What it does | Status here |
 |---|---|---|---|
-| `python-backend` | ubuntu-latest | Installs bubblewrap + ffmpeg, runs unit/integration/e2e, and fails if a decoder-gated test skips | Configured, not observed |
-| `python-backend-macos` | macos-latest | Unit + integration with `continue-on-error` | Configured, not observed |
+| `python-backend` | ubuntu-latest | Installs bubblewrap + ffmpeg, runs unit/integration/e2e, and fails if a decoder-gated or adversarial decoder test skips | Configured, not observed |
+| `python-backend-macos` | macos-latest | Unit + integration, blocking | Configured, not observed |
 | `python-backend-no-sandbox` | ubuntu-latest | Asserts execution is disabled without a sandbox | Configured, not observed |
 | `react-frontend` | ubuntu-latest | `npm ci`, typecheck, production build | Configured, not observed |
 | `mutation-reproducibility` | ubuntu-latest | Determinism, replay, dedup filters | Configured, not observed |
@@ -1154,11 +1177,11 @@ Never point `HEXROT_HOME` at a directory containing unrelated files.
 ```text
 HEXROT.EXE/
 ├── backend/
-│   ├── main.py                 # FastAPI app, 15 routes, guards, triage orchestration
+│   ├── main.py                 # FastAPI app, 16 routes, guards, triage orchestration
 │   ├── config.py               # MAX_MUTATIONS, MAX_METADATA_VALUE, MAX_LOG, HEXROT_HOME
 │   ├── parsers/audio.py        # Bounded RIFF/WAVE, AIFF/AIFC, FLAC, MP3/ID3 parsers
 │   ├── metadata/inspection.py  # Raw text extraction, Mutagen supplementation, labeled heuristics
-│   ├── mutation/engine.py      # Editor, 16 strategies, batch dedup, replay manifest
+│   ├── mutation/engine.py      # Editor, 26 strategies, batch report/dedup, replay manifest
 │   ├── storage/database.py     # SQLite WAL index + UUID workspace
 │   ├── decoders/adapters.py    # Fixed allowlist, argv builders, output interpreters, acceptance
 │   ├── workers/isolation.py    # bubblewrap / sandbox-exec commands + self-test
@@ -1254,6 +1277,20 @@ HEXROT.EXE/
 <a id="changelog"></a>
 ## 15 · Changelog
 
+### Adversarial decoder experiments and batch honesty — 2026-12-06 (working tree)
+
+- Added ten decoder-facing mutation experiments: `fmt_codec_confusion`, `fmt_block_align_zero`, `fmt_short_declared`, `channel_count_zero`, `id3_frame_overflow`, `id3_unsync_flag`, `flac_streaminfo_extreme`, `flac_last_block_clear`, `aifc_compression_confusion`, and `mp3_frame_header_scrub`.
+- **Fixed a crash:** a batch containing only inapplicable strategies raised `UnboundLocalError` and returned HTTP `500`. It now returns `422` with the strategy and reason, and partial batches expose every skipped attempt in `manifest.skipped`.
+- **Fixed a strategy crash:** `boundary_min` on FLAC could raise `IndexError` when every metadata block had zero actual size.
+- **Performance:** decoder version probes are cached for 30 s, so health polling and each decoder execution no longer spawn `ffmpeg -version` / `sndfile-info --version` repeatedly.
+- **Performance:** SQLite connections are now closed deterministically, and `list_jobs` uses one query instead of one query per job.
+- **Guardrail fix:** Mutagen tag iteration now stops at 500 without materializing the full tag list, matching the documented cap.
+- Updates the mutation UI with the new strategy labels and skip manifest, plus the README and verification diagrams.
+- Added gated decoder-level integration tests for all ten adversarial experiments across WAV, AIFC, FLAC, and MP3, including repeat-run reproducibility and the FLAC cleared-metadata-boundary case. The AIFC fixture uses a 22-byte `COMM` compression field; rewriting `NONE` to `sowt` changes the decoded PCM hash.
+- The mutation request cap now derives from `len(STRATEGIES)` instead of a separate constant.
+- Verified: **73 collected / 63 passed / 10 skipped**; `tsc --noEmit` clean; production bundle `864.48 kB` (`482.02 kB` gzip).
+- Manual smoke test only (unsandboxed, synthetic inputs, FFmpeg `9.0.2`, not the app's gated execution path): `fmt_codec_confusion`, `fmt_short_declared`, and `channel_count_zero` were rejected with decoder-specific errors on WAV; `flac_last_block_clear` exited `0` but produced an **empty decoded-stream hash**, a silent-truncation observation. `flac_streaminfo_extreme` was rejected by the FLAC decoder. No signal termination was observed, and none of this establishes exploitability. An earlier constructed AIFC fixture had no decodable audio; a second AIFC built from the AIFF fixture with a 22-byte `COMM` field decoded, and rewriting `NONE` to `sowt` changed the decoded PCM hash unsandboxed.
+
 ### Unlimited local uploads and synchronized playback — 2026-11-22 (working tree)
 
 - Removed the 32 MiB upload ceiling; multipart uploads spool to disk, the backend copies them in bounded-memory chunks, and analysis uses read-only mappings.
@@ -1296,7 +1333,7 @@ HEXROT.EXE/
 | Python package / API | `0.2.0` |
 | npm package / UI | `0.2.0` |
 | Evidence schema | `hexrot-evidence-v1` |
-| Mutation engine | 16 strategies |
+| Mutation engine | 26 strategies |
 | Decoder adapters | 3 |
 
 ---

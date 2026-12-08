@@ -55,9 +55,9 @@ Counts embedded in diagrams:
 
 | Value | Source |
 |---|---|
-| 58 collected / 52 passed / 6 skipped | `python -m pytest -q` |
+| 88 collected / 76 passed / 12 skipped | `python -m pytest -q` |
 | 16 endpoints | `backend/main.py` route decorators |
-| 16 strategies | `STRATEGIES` in `backend/mutation/engine.py` |
+| 26 strategies | `STRATEGIES` in `backend/mutation/engine.py` |
 | 3 decoders | `ADAPTERS` in `backend/decoders/adapters.py` |
 | 7 CI jobs | `.github/workflows/verify.yml` |
 | Guardrail values | `backend/config.py`, Pydantic models, worker limits |

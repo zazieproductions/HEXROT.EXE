@@ -268,7 +268,7 @@ No changes were needed. The existing frontend:
 ## Addendum — audio-domain review (2026-12-02)
 
 **Scope**: binary parsers, mutation engine, decoder adapters, crash triage, differential analysis.
-**Verification**: `.venv/bin/python -m pytest -q` → `64 passed, 8 skipped` (the same env-gated skips as the README), including fourteen regression tests covering items 3–6 and 11 below, and two synthesized WAVs written to a temp directory to exercise the new facts paths directly.
+**Verification**: `.venv/bin/python -m pytest -q` → `76 passed, 12 skipped` (the same env-gated skips as the README), including the regression tests covering items 3–6 and 11 below, and two synthesized WAVs written to a temp directory to exercise the new facts paths directly.
 
 ### Fixed in this pass
 

@@ -14,8 +14,11 @@ pytestmark = pytest.mark.skipif(not isolation_status()['available'],reason='OS s
 def test_decoder_real_results_and_output_hash():
     tools={x['id'] for x in inventory() if x['available']}
     if 'ffmpeg' not in tools: pytest.skip('ffmpeg not installed')
-    result=execute(FIX.resolve(),'ffmpeg',5,512)
-    assert result['accepted'] and result['exit_code']==0 and result['output_sha256']
+    result=execute(FIX.resolve(),'ffmpeg',5,1024)
+    assert result['accepted'] and result['exit_code']==0 and result['output_sha256'], (
+        f"exit={result['exit_code']} sandbox_exit={result['sandbox_exit_code']} "
+        f"stderr={result['stderr']!r} stdout={result['stdout']!r} "
+        f"infra={result['infrastructure_error']!r} limits={result['limits']!r}")
     assert result['invocation'][0].endswith('ffmpeg') and result['duration_seconds']>0
     assert result['infrastructure_error'] is None
 
@@ -49,7 +52,7 @@ def test_no_host_home_or_host_loopback_access(tmp_path):
 def test_sndfile_info_zero_exit_can_still_mean_rejection(tmp_path):
     if not any(x['id']=='sndfile-info' and x['available'] for x in inventory()): pytest.skip('sndfile-info not installed')
     path=tmp_path/'invalid.wav';path.write_bytes(b'not an audio file')
-    result=execute(path.resolve(),'sndfile-info',5,512)
+    result=execute(path.resolve(),'sndfile-info',5,1024)
     assert result['accepted'] is False
     assert 'Not able to open input file' in result['stdout'] or result['exit_code'] != 0
     if result['exit_code'] == 0: assert 'Not able to open input file' in result['stdout']

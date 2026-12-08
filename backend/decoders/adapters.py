@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 import os
-from functools import lru_cache
+import time
 from pathlib import Path
 
 ADAPTERS = {
@@ -26,15 +26,27 @@ def executable_for(name: str) -> str | None:
     return None
 
 
-@lru_cache(maxsize=1)
-def inventory() -> tuple[dict, ...]:
-    """Resolve the adapters once per process; callers only read the entries.
+INVENTORY_TTL_SECONDS = 30.0
+_inventory_cache: tuple[float, list[dict]] | None = None
 
-    Availability only changes by installing or removing binaries, while this is read
-    on every /api/health poll and before every decoder execution: probing the
-    filesystem and spawning `ffmpeg -version` per file in a 300-execution job was
-    pure overhead.
+
+def inventory() -> list[dict]:
+    """Return decoder availability, probing at most once per TTL window.
+
+    `/api/health` is polled every 15 s and every decoder execution previously
+    spawned a version probe for each adapter. Cache the probe result; callers
+    get a fresh copy so they cannot mutate the cached records.
     """
+    global _inventory_cache
+    now = time.monotonic()
+    if _inventory_cache and now - _inventory_cache[0] < INVENTORY_TTL_SECONDS:
+        return [dict(item) for item in _inventory_cache[1]]
+    result = _probe_inventory()
+    _inventory_cache = (now, result)
+    return [dict(item) for item in result]
+
+
+def _probe_inventory() -> list[dict]:
     result = []
     for key, adapter in ADAPTERS.items():
         path = executable_for(adapter['executable'])
@@ -58,7 +70,7 @@ def inventory() -> tuple[dict, ...]:
                     version = (proc.stdout or proc.stderr).splitlines()[0][:200]
             except (OSError, subprocess.TimeoutExpired, TypeError, AttributeError): version = 'Version unavailable'
         result.append({'id':key,'label':adapter['label'],'available':bool(path),'version':version})
-    return tuple(result)
+    return result
 
 
 def command(decoder: str, input_path: str) -> list[str]:

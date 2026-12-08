@@ -24,7 +24,13 @@ def apply_limits(memory_mb: int, timeout: float) -> None:
     """Apply inheritable OS limits within the already-sandboxed supervisor."""
     cpu = max(1, math.ceil(timeout) + 1)
     resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
-    resource.setrlimit(resource.RLIMIT_AS, (memory_mb * 1024 * 1024,) * 2)
+    if sys.platform == 'darwin':
+        # Darwin aliases RLIMIT_AS to an unimplemented RLIMIT_RSS and rejects
+        # the call with EINVAL, which would abort the worker before exec. The
+        # runner's sampled process-tree RSS ceiling remains the memory guard.
+        pass
+    else:
+        resource.setrlimit(resource.RLIMIT_AS, (memory_mb * 1024 * 1024,) * 2)
     resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024,) * 2)
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))

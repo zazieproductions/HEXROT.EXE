@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import os
+import struct
 import time
 import httpx
 from pathlib import Path
@@ -251,6 +252,59 @@ def test_unknown_strategy_returns_422(tmp_path):
         'count': 1, 'strategies': ['nonexistent_strategy']
     })
     assert response.status_code == 422
+
+
+def test_health_lists_adversarial_strategies(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    strategies = client.get('/api/health').json()['limits']['strategies']
+    for name in ('fmt_codec_confusion', 'id3_frame_overflow', 'flac_streaminfo_extreme',
+                 'aifc_compression_confusion', 'mp3_frame_header_scrub'):
+        assert name in strategies
+
+
+def synthetic_mp3():
+    frame = b'TIT2' + struct.pack('>I', 5) + b'\x00\x00' + b'\x03text'
+    return b'ID3\x03\x00\x00' + bytes([0, 0, 0, len(frame)]) + frame + b'\xff\xfb\x90\x64' + bytes(100)
+
+
+def test_inapplicable_only_batch_returns_422_not_500(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    sid = client.post('/api/sessions/upload', files={'file': ('tag.mp3', synthetic_mp3(), 'audio/mpeg')}).json()['session']['id']
+    response = client.post(f'/api/sessions/{sid}/mutations', json={
+        'count': 1, 'seed': 1, 'strategies': ['boundary_max']
+    })
+    assert response.status_code == 422
+    assert 'No variant could be generated' in response.json()['detail']
+    assert 'boundary_max' in response.json()['detail']
+
+
+def test_full_health_strategy_list_fits_one_batch(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    strategies = client.get('/api/health').json()['limits']['strategies']
+    assert strategies
+    sid = client.post('/api/sessions/demo').json()['session']['id']
+    response = client.post(f'/api/sessions/{sid}/mutations', json={
+        'count': len(strategies), 'seed': 11, 'strategies': strategies, 'deduplicate': False
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    generated = {file['mutation']['strategy'] for file in body['files']}
+    skipped = {item['strategy'] for item in body['manifest']['skipped']}
+    assert generated | skipped == set(strategies)
+    assert len(generated) + len(skipped) == len(strategies)
+
+
+def test_partial_batch_manifest_lists_skipped_attempts(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    sid = client.post('/api/sessions/demo').json()['session']['id']
+    response = client.post(f'/api/sessions/{sid}/mutations', json={
+        'count': 2, 'seed': 3, 'strategies': ['invalid_encoding', 'signature']
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body['manifest']['count_generated'] == 1
+    assert body['manifest']['skipped'][0]['strategy'] == 'invalid_encoding'
+    assert 'ID3' in body['manifest']['skipped'][0]['reason']
 
 
 def test_boundary_strategies_via_api(tmp_path):
