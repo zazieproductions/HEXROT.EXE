@@ -65,10 +65,33 @@ jobs:
           print(json.dumps(isolation_status(), indent=2))
           print(json.dumps(inventory(), indent=2))
           PY
-      - name: Require decoder execution on macOS
-        run: python -c "from backend.workers.isolation import isolation_status; s = isolation_status(); assert s['available'], s['reason']"
       - name: Create reproducible audio fixtures
         run: python scripts/generate_fixtures.py
+      - name: Probe sandbox and decoder execution
+        run: |
+          probe () {
+            sandbox-exec -p "$2" /usr/bin/true >/tmp/o 2>/tmp/e
+            echo "CASE $1 rc=$? out=$(cat /tmp/o) err=$(cat /tmp/e)"
+          }
+          probe allow '(version 1)(allow default)'
+          probe deny_basic '(version 1)(deny default)(allow process-exec (literal "/usr/bin/true"))(allow file-read* (subpath "/usr") (subpath "/System"))(allow sysctl-read)'
+          probe deny_readall '(version 1)(deny default)(allow process-exec (literal "/usr/bin/true"))(allow file-read*)(allow sysctl-read)'
+          probe deny_mach '(version 1)(deny default)(allow process-exec (literal "/usr/bin/true"))(allow file-read* (subpath "/usr") (subpath "/System"))(allow sysctl-read)(allow mach-lookup)(allow process-info*)'
+          python - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          from backend.workers.isolation import isolation_status, _macos_self_test_command
+          from backend.workers.runner import execute
+          proc = subprocess.run(_macos_self_test_command(), capture_output=True, timeout=15)
+          print('self-test rc', proc.returncode)
+          print('self-test stderr', proc.stderr.decode(errors='replace')[:2000])
+          print('status', json.dumps(isolation_status()))
+          result = execute(Path('tests/fixtures/reference.wav').resolve(), 'ffmpeg', 5, 1024)
+          keys = ('exit_code', 'sandbox_exit_code', 'infrastructure_error', 'accepted', 'stderr')
+          print('execute', json.dumps({k: result[k] for k in keys}, indent=2)[:3000])
+          PY
+      - name: Require decoder execution on macOS
+        run: python -c "from backend.workers.isolation import isolation_status; s = isolation_status(); assert s['available'], s['reason']"
       - name: Run Python unit tests
         run: python -m pytest tests/unit/ -v --tb=short
       - name: Run integration tests

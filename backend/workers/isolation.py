@@ -55,13 +55,17 @@ def _macos_write_roots() -> list[str]:
     return [str(Path(tempfile.gettempdir()).resolve()), '/dev/null']
 
 
-def _macos_self_test_profile() -> str:
-    """Minimal deny-by-default profile for the /usr/bin/true self-test only."""
-    reads = ''.join(f'(subpath "{root}")' for root in _macos_system_roots())
-    return ('(version 1)(deny default)'
-            '(allow process-exec (literal "/usr/bin/true"))'
-            f'(allow file-read* {reads})'
-            '(allow sysctl-read)')
+def _macos_self_test_command() -> list[str]:
+    """Start the worker interpreter under the real worker profile.
+
+    A probe binary that is not the worker interpreter cannot show that the worker
+    itself starts inside the profile, so the self-test runs the same command shape.
+    """
+    interpreter = str(Path(sys.executable).resolve())
+    supervisor = Path(__file__).with_name('supervisor.py').resolve()
+    profile = _macos_worker_profile(interpreter, interpreter, Path('/dev/null'), supervisor)
+    return ['/usr/bin/sandbox-exec', '-p', profile, interpreter, '-I', '-S',
+            '-c', 'import sys; sys.exit(0)']
 
 
 def _macos_worker_profile(interpreter: str, executable: str, input_file: Path, supervisor: Path) -> str:
@@ -114,9 +118,10 @@ def isolation_status() -> dict:
         if system == 'Darwin':
             tool = '/usr/bin/sandbox-exec'
             if not Path(tool).is_file(): return {'available':False,'mechanism':'macOS sandbox-exec','egress':'unavailable','reason':'sandbox-exec is unavailable on this macOS installation.'}
-            profile = _macos_self_test_profile()
-            proc = subprocess.run([tool,'-p',profile,'/usr/bin/true'],capture_output=True,timeout=5)
-            if proc.returncode != 0: return {'available':False,'mechanism':'macOS sandbox-exec','egress':'unavailable','reason':'Sandbox self-test failed: '+proc.stderr.decode(errors='replace')[:250]}
+            proc = subprocess.run(_macos_self_test_command(),capture_output=True,timeout=10)
+            if proc.returncode != 0:
+                detail=(proc.stderr or proc.stdout).decode(errors='replace').strip()[:250] or f'exit {proc.returncode}'
+                return {'available':False,'mechanism':'macOS sandbox-exec','egress':'unavailable','reason':'Sandbox self-test failed: '+detail}
             return {'available':True,'mechanism':'macOS sandbox-exec (experimental, unverified on Apple Silicon)','egress':'blocked','reason':'Sandbox self-test passed with deny-by-default profile; network and non-allowlisted file access are denied. This is not independently validated — use a disposable VM for high-risk files.'}
         return {'available':False,'mechanism':'none','egress':'unavailable','reason':'Only Linux bubblewrap and macOS sandbox-exec are supported.'}
     except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
