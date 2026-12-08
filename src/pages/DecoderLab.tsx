@@ -5,7 +5,7 @@ import { formatBytes } from '../services/api';
 import type { Workspace } from '../hooks/useWorkspace';
 
 export function DecoderLab({workspace}:{workspace:Workspace}) {
-  const [decoders,setDecoders]=useState<string[]>([]); const [timeout,setTimeout]=useState(5); const [memory,setMemory]=useState(512); const [repeats,setRepeats]=useState(1); const [query,setQuery]=useState('');
+  const [decoders,setDecoders]=useState<string[]>([]); const [timeout,setTimeout]=useState(5); const [memory,setMemory]=useState(1024); const [repeats,setRepeats]=useState(1); const [query,setQuery]=useState('');
   useEffect(()=>{if(workspace.health)setDecoders(workspace.health.decoders.filter(x=>x.available).map(x=>x.id));},[workspace.health]);
   const job=workspace.activeJob || workspace.detail?.jobs[0];
   const runs=(workspace.detail?.runs || []).filter(r=>`${r.decoder} ${workspace.detail?.files.find(f=>f.id===r.file_id)?.name} ${r.result.stderr}`.toLowerCase().includes(query.toLowerCase())).slice().reverse();

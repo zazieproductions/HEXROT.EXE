@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 import os
+import time
 from pathlib import Path
 
 ADAPTERS = {
@@ -25,7 +26,27 @@ def executable_for(name: str) -> str | None:
     return None
 
 
+INVENTORY_TTL_SECONDS = 30.0
+_inventory_cache: tuple[float, list[dict]] | None = None
+
+
 def inventory() -> list[dict]:
+    """Return decoder availability, probing at most once per TTL window.
+
+    `/api/health` is polled every 15 s and every decoder execution previously
+    spawned a version probe for each adapter. Cache the probe result; callers
+    get a fresh copy so they cannot mutate the cached records.
+    """
+    global _inventory_cache
+    now = time.monotonic()
+    if _inventory_cache and now - _inventory_cache[0] < INVENTORY_TTL_SECONDS:
+        return [dict(item) for item in _inventory_cache[1]]
+    result = _probe_inventory()
+    _inventory_cache = (now, result)
+    return [dict(item) for item in result]
+
+
+def _probe_inventory() -> list[dict]:
     result = []
     for key, adapter in ADAPTERS.items():
         path = executable_for(adapter['executable'])

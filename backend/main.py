@@ -1,6 +1,7 @@
 """Loopback-only local API for the HEXROT workstation."""
 from __future__ import annotations
 import base64
+import hashlib
 import mimetypes
 import os
 import re
@@ -17,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from backend.analysis.differential import compare
 from backend.config import MAX_METADATA_VALUE, MAX_MUTATIONS
 from backend.decoders.adapters import inventory
-from backend.mutation.engine import DEFAULT_STRATEGIES, STRATEGIES, MutationError, generate, generate_batch
+from backend.mutation.engine import DEFAULT_STRATEGIES, STRATEGIES, generate_batch_report
 from backend.reports.export import bundle, render
 from backend.storage.database import Database
 from backend.workers.isolation import isolation_status
@@ -68,7 +69,8 @@ class RequestSizeLimit:
 class MutationRequest(BaseModel):
     count: int = Field(default=5,ge=1,le=MAX_MUTATIONS)
     seed: int = Field(default=42,ge=0,le=2**32-1)
-    strategies: list[str] = Field(default_factory=lambda: DEFAULT_STRATEGIES.copy(),min_length=1,max_length=16)
+    strategies: list[str] = Field(
+        default_factory=lambda: DEFAULT_STRATEGIES.copy(), min_length=1, max_length=len(STRATEGIES))
     max_file_size: int | None = Field(default=None,ge=1,description='Optional generated-variant output ceiling; null means no ceiling')
     metadata_size: int = Field(default=8192,ge=0,le=MAX_METADATA_VALUE)
     region: str = Field(default='any',max_length=100)
@@ -79,7 +81,7 @@ class JobRequest(BaseModel):
     file_ids: list[str] = Field(default_factory=list,max_length=51)
     decoders: list[str] = Field(default_factory=lambda:['ffmpeg','ffprobe'],min_length=1,max_length=3)
     timeout_seconds: float = Field(default=5,ge=0.25,le=30)
-    memory_mb: int = Field(default=512,ge=128,le=2048)
+    memory_mb: int = Field(default=1024,ge=128,le=2048)
     repeats: int = Field(default=1,ge=1,le=5)
 
 
@@ -229,7 +231,7 @@ def create_app(db_root: Path | None = None) -> FastAPI:
     @app.get('/api/sessions/{sid}/files/{fid}/compare')
     def bytes_compare(sid: str, fid: str, offset: int = Query(0,ge=0), length: int = Query(256,ge=1,le=4096)):
         file = require_file(sid,fid,True)
-        original = next((f for f in db.list_files(sid,True) if f['kind']=='original'),None)
+        original = db.get_original(sid,True)
         if not original: raise HTTPException(404,'Original not found')
         with open(original['path'],'rb') as f: f.seek(offset); before=f.read(length)
         with open(file['path'],'rb') as f: f.seek(offset); after=f.read(length)
@@ -296,14 +298,19 @@ def create_app(db_root: Path | None = None) -> FastAPI:
         require_session(sid)
         unknown = [s for s in request.strategies if s not in STRATEGIES]
         if unknown: raise HTTPException(422,f'Unknown strategies: {unknown}')
-        original = next((f for f in db.list_files(sid,True) if f['kind']=='original'),None)
+        original = db.get_original(sid,True)
         if not original: raise HTTPException(404,'Original not found')
         data = Path(original['path']).read_bytes()
         if request.max_file_size is not None and len(data)>request.max_file_size:
             raise HTTPException(422,'Original exceeds configured mutation output limit')
-        outputs = generate_batch(data, original['analysis'], request.count, request.seed,
-                                  request.strategies, request.max_file_size, request.region,
-                                  request.metadata_size, deduplicate=request.deduplicate)
+        outputs, skipped = generate_batch_report(data, original['analysis'], request.count, request.seed,
+                                                 request.strategies, request.max_file_size, request.region,
+                                                 request.metadata_size, deduplicate=request.deduplicate)
+        if not outputs:
+            reasons = '; '.join(f"{item['strategy']}: {item['reason']}" for item in skipped[:3])
+            detail = f'No variant could be generated. {reasons}' if reasons else \
+                     'No variant could be generated: every candidate was identical to the original or an earlier variant.'
+            raise HTTPException(422, detail)
         stem = Path(original['name']).stem; ext = Path(original['name']).suffix or '.bin'
         files = []
         for i,(out,history) in enumerate(outputs):
@@ -313,8 +320,9 @@ def create_app(db_root: Path | None = None) -> FastAPI:
             'count_generated': len(files), 'deduplicated': request.deduplicate,
             'strategies': request.strategies, 'max_file_size': request.max_file_size,
             'metadata_size': request.metadata_size, 'region': request.region,
-            'original_sha256': history['original_sha256'] if history else None,
+            'original_sha256': hashlib.sha256(data).hexdigest(),
             'output_hashes': [f['analysis']['sha256'] for f in files],
+            'skipped': skipped,
         }
         return {'files': files, 'manifest': manifest}
 
@@ -359,7 +367,7 @@ def create_app(db_root: Path | None = None) -> FastAPI:
         if not run['result']['abnormal']: raise HTTPException(422,'Triage requires an observed abnormal signal termination')
         if jobs.has_active(): raise HTTPException(409,'Wait for the active decoder job to finish before triage')
         file = require_file(sid,run['file_id'],True)
-        original = next((f for f in db.list_files(sid,True) if f['kind']=='original'),None)
+        original = db.get_original(sid,True)
         if not original: raise HTTPException(404,'Original not found')
         limits = run['result']['limits']
         # Reproduce: rerun the suspected crash twice

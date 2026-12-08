@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sqlite3
+from contextlib import contextmanager
 import time
 import uuid
 from pathlib import Path
@@ -37,10 +38,23 @@ class Database:
             CREATE TABLE IF NOT EXISTS triage (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, run_id TEXT NOT NULL, created_at TEXT NOT NULL, result TEXT NOT NULL);
             ''')
 
+    @contextmanager
     def connect(self):
+        """Open a short-lived connection and always close it.
+
+        `with sqlite3.connect(...)` commits but does not close, so repeated API
+        calls would otherwise rely on garbage collection to release handles.
+        """
         connection = sqlite3.connect(self.db, timeout=15)
         connection.row_factory = sqlite3.Row
-        return connection
+        try:
+            yield connection
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def create_session(self, name: str) -> dict:
         item = {'id': uuid.uuid4().hex, 'name':clean_name(name), 'created_at':now()}
@@ -104,6 +118,12 @@ class Database:
             row = c.execute('SELECT * FROM files WHERE session_id=? AND id=?', (session_id,file_id)).fetchone()
         return self._file(row, internal) if row else None
 
+    def get_original(self, session_id: str, internal: bool = False) -> dict | None:
+        """Fetch only the baseline file without decoding every session record."""
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM files WHERE session_id=? AND kind='original' ORDER BY created_at,id LIMIT 1", (session_id,)).fetchone()
+        return self._file(row, internal) if row else None
+
     def list_files(self, session_id: str, internal: bool = False) -> list[dict]:
         with self.connect() as c:
             rows = c.execute('SELECT * FROM files WHERE session_id=? ORDER BY created_at,id', (session_id,)).fetchall()
@@ -132,8 +152,13 @@ class Database:
 
     def list_jobs(self, session_id: str) -> list[dict]:
         with self.connect() as c:
-            ids = [row['id'] for row in c.execute('SELECT id FROM jobs WHERE session_id=? ORDER BY created_at DESC', (session_id,))]
-        return [self.get_job(i) for i in ids]  # type: ignore
+            rows = c.execute('SELECT * FROM jobs WHERE session_id=? ORDER BY created_at DESC', (session_id,)).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item['config'] = json.loads(item['config'])
+            items.append(item)
+        return items
 
     def update_job(self, job_id: str, *, status: str | None = None, completed: int | None = None, error: str | None = None) -> None:
         with self.connect() as c:

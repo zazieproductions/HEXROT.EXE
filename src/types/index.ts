@@ -16,8 +16,9 @@ export interface Analysis {
 }
 export interface Edit { offset:number; old_length:number; new_length:number; before_hex:string; after_hex:string; before_sha256:string; after_sha256:string; preview_truncated:boolean; description:string }
 export interface Mutation { strategy:string; seed:number; index:number; region:string; size_limit:number|null; metadata_size:number; edits:Edit[]; original_sha256:string; sha256:string }
+export interface MutationSkip { index:number; strategy:string; reason:string }
 export interface MutationManifest { session_id:string; seed:number; count_requested:number; count_generated:number; deduplicated:boolean;
-  strategies:string[]; max_file_size:number|null; metadata_size:number; region:string; original_sha256:string | null; output_hashes:string[] }
+  strategies:string[]; max_file_size:number|null; metadata_size:number; region:string; original_sha256:string | null; output_hashes:string[]; skipped?:MutationSkip[] }
 export interface MutationResponse { files:FileRecord[]; manifest:MutationManifest }
 export interface FileRecord { id:string; session_id:string; name:string; kind:string; created_at:string; analysis:Analysis; mutation:Mutation | null }
 export interface Session { id:string; name:string; created_at:string; file_count?:number }
