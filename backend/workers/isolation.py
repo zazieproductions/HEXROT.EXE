@@ -55,6 +55,23 @@ def _macos_write_roots() -> list[str]:
     return [str(Path(tempfile.gettempdir()).resolve()), '/dev/null']
 
 
+def _macos_interpreter_paths(interpreter: str) -> list[str]:
+    """Every binary the interpreter needs to exec.
+
+    A python.org framework build runs bin/python, which re-execs
+    ``Resources/Python.app/Contents/MacOS/Python``. The app binary needs its own
+    exec and read grant or the worker dies with a spawn error.
+    """
+    paths = [interpreter]
+    resolved = str(Path(interpreter).resolve())
+    if resolved not in paths:
+        paths.append(resolved)
+    app = Path(sys.base_prefix) / 'Resources' / 'Python.app' / 'Contents' / 'MacOS' / 'Python'
+    if app.is_file() and str(app) not in paths:
+        paths.append(str(app))
+    return paths
+
+
 def _macos_self_test_command() -> list[str]:
     """Start the worker interpreter under the real worker profile.
 
@@ -87,23 +104,19 @@ def _macos_worker_profile(interpreter: str, executable: str, input_file: Path, s
     def quote(value: str) -> str: return '"' + value.replace('\\','\\\\').replace('"','\\"') + '"'
     reads = ''.join(f'(subpath {quote(root)})' for root in _macos_read_roots(interpreter, executable))
     writes = ''.join(f'(subpath {quote(root)})' for root in _macos_write_roots())
-    input_paths = ''.join(f'(literal {quote(path)})' for path in (str(input_file), str(Path(input_file).resolve())))
+    interpreters = _macos_interpreter_paths(interpreter)
+    # dyld stats the root directory while mapping, and the interpreter and C
+    # runtime probe /dev/dtracehelper. Denying either aborts the worker with SIGABRT.
+    read_literals = ''.join(f'(literal {quote(path)})' for path in (
+        '/', '/dev/null', '/dev/random', '/dev/urandom', '/dev/dtracehelper',
+        executable, str(supervisor), str(input_file), str(Path(input_file).resolve()), *interpreters))
+    exec_literals = ''.join(f'(literal {quote(path)})' for path in (*interpreters, executable))
     return ('(version 1)(deny default)'
-            '(allow process-exec'
-            ' (literal ' + quote(interpreter) + ')'
-            ' (literal ' + quote(executable) + '))'
+            f'(allow process-exec {exec_literals})'
             '(allow process-fork)'
             '(allow sysctl-read)'
-            '(allow file-read*'
-            f' {reads}'
-            ' (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom")'
-            ' (literal ' + quote(interpreter) + ')'
-            ' (literal ' + quote(executable) + ')'
-            f' {input_paths}'
-            ' (literal ' + quote(str(supervisor)) + '))'
-            '(allow file-write*'
-            ' (literal "/dev/null")'
-            f' {writes})')
+            f'(allow file-read* {reads} {read_literals})'
+            f'(allow file-write* {writes} (literal "/dev/dtracehelper"))')
 
 
 @lru_cache(maxsize=1)

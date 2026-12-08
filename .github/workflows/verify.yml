@@ -69,28 +69,21 @@ jobs:
         run: python scripts/generate_fixtures.py
       - name: Probe sandbox and decoder execution
         run: |
+          set +e
           python - <<'PY'
-          import subprocess, sys
+          import json, subprocess
           from pathlib import Path
-          interpreter = str(Path(sys.executable).resolve())
-          base = '(deny default)(allow sysctl-read)'
-          cases = {
-            'allow_true': ('(version 1)(allow default)', ['/usr/bin/true']),
-            'deny_true_system': ('(version 1)' + base + '(allow process-exec (literal "/usr/bin/true"))(allow file-read* (subpath "/usr") (subpath "/System") (subpath "/Library") (subpath "/private/var/db/dyld"))', ['/usr/bin/true']),
-            'deny_true_allread': ('(version 1)' + base + '(allow process-exec (literal "/usr/bin/true"))(allow file-read*)', ['/usr/bin/true']),
-            'deny_true_allread_ipc': ('(version 1)' + base + '(allow process-exec (literal "/usr/bin/true"))(allow file-read*)(allow ipc-posix-shm)(allow mach-lookup)', ['/usr/bin/true']),
-            'allow_python': ('(version 1)(allow default)', [interpreter, '-I', '-S', '-c', 'print("ok")']),
-            'deny_python_allread': ('(version 1)' + base + f'(allow process-exec (literal "{interpreter}"))(allow process-fork)(allow file-read*)', [interpreter, '-I', '-S', '-c', 'print("ok")']),
-            'deny_python_prefix': ('(version 1)' + base + f'(allow process-exec (literal "{interpreter}"))(allow process-fork)(allow file-read* (subpath "/usr") (subpath "/System") (subpath "/Library") (subpath "/private/var/db/dyld") (subpath "{sys.base_prefix}"))', [interpreter, '-I', '-S', '-c', 'print("ok")']),
-          }
-          for name, (profile, command) in cases.items():
-              proc = subprocess.run(['/usr/bin/sandbox-exec', '-p', profile, *command], capture_output=True, timeout=60)
-              print('CASE', name, 'rc', proc.returncode, '| err', proc.stderr.decode(errors='replace')[:400].replace('\n', ' '), '| out', proc.stdout.decode(errors='replace')[:200].strip())
+          from backend.workers.isolation import isolation_status, _macos_self_test_command
+          from backend.workers.runner import execute
+          proc = subprocess.run(_macos_self_test_command(), capture_output=True, timeout=30)
+          print('self-test rc', proc.returncode, '|', proc.stderr.decode(errors='replace')[:500])
+          print('status', json.dumps(isolation_status()))
+          result = execute(Path('tests/fixtures/reference.wav').resolve(), 'ffmpeg', 5, 1024)
+          keys = ('exit_code', 'sandbox_exit_code', 'infrastructure_error', 'accepted', 'stderr')
+          print('execute', json.dumps({k: result[k] for k in keys}, indent=2)[:2500])
           PY
           echo '--- sandbox denials ---'
-          sudo log show --last 4m --predicate 'sender == "Sandbox" OR eventMessage CONTAINS[c] "deny"' --style compact 2>/dev/null | tail -40
-          echo '--- diagnostic report ---'
-          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5
+          sudo log show --last 2m --predicate 'eventMessage CONTAINS[c] "deny" AND (eventMessage CONTAINS[c] "python" OR eventMessage CONTAINS[c] "ffmpeg" OR eventMessage CONTAINS[c] "sandbox-exec")' --style compact 2>/dev/null | tail -30
       - name: Require decoder execution on macOS
         run: python -c "from backend.workers.isolation import isolation_status; s = isolation_status(); assert s['available'], s['reason']"
       - name: Run Python unit tests
