@@ -42,7 +42,6 @@ jobs:
 
   python-backend-macos:
     runs-on: macos-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,7 +56,7 @@ jobs:
       - name: Run Python unit tests
         run: python -m pytest tests/unit/ -v --tb=short
       - name: Run integration tests
-        run: python -m pytest tests/integration/ tests/end_to_end/ -v --tb=short || true
+        run: python -m pytest tests/integration/ tests/end_to_end/ -v --tb=short
 
   python-backend-no-sandbox:
     runs-on: ubuntu-latest
