@@ -9,15 +9,18 @@
 3. **Bounded crash triage:** two reruns, an original baseline, and single-edit-drop analysis (max 20 edits) with a lossy-preview guard.
 4. **Tighter macOS Seatbelt profile:** no global `process-fork`, writes only to `/dev/null`, explicit interpreter/decoder/input/supervisor allowlist.
 5. **Parser resilience:** malformed headers, zero-length fields, oversized declarations, duplicate chunks, bad encodings, and garbage inputs.
-6. **Seven-job CI matrix:** Linux sandbox, macOS, no-sandbox refusal, frontend, mutation reproducibility, malformed parsers, and API contracts.
+6. **Seven-job CI matrix:** Linux sandbox, macOS, no-sandbox refusal, frontend, mutation reproducibility, malformed parsers, and API contracts. All seven passed on PR #11; the Linux job installs bubblewrap + FFmpeg and fails if an adversarial decoder test skips.
+7. **Ten decoder-facing experiments:** bounded WAV/AIFC/FLAC/MP3 header and metadata edits with gated integration coverage.
+8. **Unlimited local uploads and synchronized playback:** multipart data spools to disk; range media streams map the playback clock to the hex playhead.
+9. **Terminal interaction layer:** green-phosphor styling, command palette, console drawer, and reduced-motion-safe effects; behavior remains standard controls.
 
 ## Next
 
 | Priority | Work | Why it matters |
 |---|---|---|
 | P0 | Validate the macOS `sandbox-exec` profile on current Apple Silicon and record the run | The profile is unverified and `sandbox-exec` is deprecated |
-| P0 | Run the full bubblewrap + FFmpeg integration suite on a disposable Linux runner and retain current logs | Six tests are environment-skipped in the recorded checkout |
 | P1 | Add Playwright browser E2E to CI with explicit Chromium/dependency checks | `scripts/ui_e2e.mjs` is currently a manual check |
+| P1 | Retain decoder CI reports as downloadable artifacts | CI runs the Linux sandbox suite, but only logs are retained |
 | P1 | Replace single-edit-drop triage with a budgeted `ddmin` over edit subsets | Current triage identifies candidates, not minimal reproducers |
 | P2 | MP3 frame-level validation and FLAC audio-frame verification | Parsing is currently structure- and metadata-level |
 | P2 | cgroup/container resource enforcement | Sampled RSS/CPU can miss short peaks |
